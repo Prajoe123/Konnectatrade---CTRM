@@ -2,6 +2,7 @@ import streamlit as st
 from google import genai
 import pandas as pd
 import datetime
+from io import BytesIO
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 
@@ -63,6 +64,13 @@ def call_ai_with_failover(prompt):
 def clean_pdf_text(text):
     return str(text).encode("latin-1", "replace").decode("latin-1")
 
+# Helper function to convert DataFrame to Excel bytes
+def convert_df_to_excel(df):
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        df.to_excel(writer, index=False, sheet_name="Konnectatrade_CRM")
+    return output.getvalue()
+
 # Build Branded Commercial Quotation PDF
 def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, commodity, origin_port, packing, quantity_mt, unit_price, incoterm_q, payment_term, validity_days):
     total_val = quantity_mt * unit_price
@@ -71,7 +79,7 @@ def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, comm
     pdf.add_page()
 
     # Header Banner
-    pdf.set_fill_color(24, 58, 55)  # Deep Forest Green
+    pdf.set_fill_color(24, 58, 55)
     pdf.rect(18, 18, 174, 24, style="F")
     pdf.set_xy(23, 22)
     pdf.set_font("Helvetica", "B", 16)
@@ -406,35 +414,168 @@ with tab3:
         key="btn_download_pdf"
     )
 
-# --- TAB 4: CONTACT CRM & SPREADSHEET ---
+# --- TAB 4: INTERACTIVE CONTACT CRM ---
 with tab4:
-    st.header("Contact CRM & Spreadsheet Integration")
-    st.write("Upload or link your procurement contact database (Excel/CSV) to manage buyer and supplier relationships.")
+    st.header("Interactive Contact CRM & Trade Directory")
+    st.write("Search, filter, add new buyers or suppliers, edit cells directly, and export your updated directory.")
 
-    uploaded_file = st.file_uploader("Upload Contact Spreadsheet (.csv or .xlsx)", type=["csv", "xlsx"], key="file_crm")
-    
-    if uploaded_file is not None:
+    # Initialize CRM database in session_state so edits persist during the session
+    if "crm_df" not in st.session_state:
+        st.session_state.crm_df = pd.DataFrame({
+            "Company": ["Global Foods Ltd", "EuroGrain S.A.", "Middle East Imports", "Usina Brasil Açúcar"],
+            "Role": ["Buyer", "Buyer", "Buyer", "Supplier / Mill"],
+            "Contact Person": ["John Smith", "Marie Dupont", "Ahmed Al-Mansoor", "Carlos Silva"],
+            "Email / Phone": ["j.smith@globalfoods.uk", "m.dupont@eurograin.fr", "ahmed@meimports.ae", "csilva@usinabrasil.com.br"],
+            "Country": ["United Kingdom", "France", "UAE", "Brazil"],
+            "Commodity Interest": ["ICUMSA 45 Sugar", "Non-GMO Soybeans", "1121 Basmati Rice", "ICUMSA 45 Sugar"],
+            "Status": ["Active Negotiation", "Prospecting", "Contract Signed", "Verified Supplier"],
+            "Notes": ["25,000 MT CIF Rotterdam", "Requested Q1 quote", "LC MT700 confirmed", "FOB Santos allocation ready"]
+        })
+
+    if "last_uploaded_crm" not in st.session_state:
+        st.session_state.last_uploaded_crm = None
+
+    # Upload existing CSV or Excel file
+    uploaded_file = st.file_uploader(
+        "Import Existing Contact Spreadsheet (.csv or .xlsx)",
+        type=["csv", "xlsx"],
+        key="file_crm"
+    )
+
+    if uploaded_file is not None and uploaded_file.name != st.session_state.last_uploaded_crm:
         try:
-            if uploaded_file.name.endswith('.csv'):
-                df_contacts = pd.read_csv(uploaded_file)
+            if uploaded_file.name.endswith(".csv"):
+                loaded_df = pd.read_csv(uploaded_file)
             else:
-                df_contacts = pd.read_excel(uploaded_file)
-            
-            st.success(f"Successfully loaded {len(df_contacts)} contacts from spreadsheet!")
-            st.dataframe(df_contacts, use_container_width=True)
+                loaded_df = pd.read_excel(uploaded_file)
+
+            # Ensure standard CRM columns exist even if uploaded file has fewer columns
+            required_cols = ["Company", "Role", "Contact Person", "Email / Phone", "Country", "Commodity Interest", "Status", "Notes"]
+            for col in required_cols:
+                if col not in loaded_df.columns:
+                    loaded_df[col] = ""
+
+            st.session_state.crm_df = loaded_df
+            st.session_state.last_uploaded_crm = uploaded_file.name
+            st.success(f"Imported {len(loaded_df)} contacts from {uploaded_file.name}!")
         except Exception as e:
             st.error(f"Error reading file: {e}")
+
+    # Add New Buyer / Supplier Form
+    with st.expander("➕ Add New Buyer or Supplier", expanded=False):
+        with st.form("add_contact_form", clear_on_submit=True):
+            f_col1, f_col2, f_col3 = st.columns(3)
+            with f_col1:
+                new_company = st.text_input("Company Name *")
+                new_role = st.selectbox("Counterparty Role", ["Buyer", "Supplier / Mill", "Mandate / Broker", "Logistics / Freight"])
+                new_contact = st.text_input("Contact Person")
+            with f_col2:
+                new_email = st.text_input("Email or WhatsApp / Phone")
+                new_country = st.text_input("Country / Port")
+                new_commodity = st.text_input("Commodity Interest", placeholder="e.g., ICUMSA 45 Sugar")
+            with f_col3:
+                new_status = st.selectbox(
+                    "Deal Status",
+                    ["Prospecting", "KYC / NCNDA Sent", "FCO / Quote Issued", "Active Negotiation", "Contract Signed", "Verified Supplier"]
+                )
+                new_notes = st.text_input("Notes / Target Volume", placeholder="e.g., 12,500 MT/month CIF")
+
+            submitted = st.form_submit_button("Save Contact to CRM", type="primary")
+            if submitted:
+                if new_company.strip() == "":
+                    st.warning("Please enter a Company Name before saving.")
+                else:
+                    new_row = pd.DataFrame([{
+                        "Company": new_company.strip(),
+                        "Role": new_role,
+                        "Contact Person": new_contact.strip(),
+                        "Email / Phone": new_email.strip(),
+                        "Country": new_country.strip(),
+                        "Commodity Interest": new_commodity.strip() if new_commodity.strip() else "General Commodities",
+                        "Status": new_status,
+                        "Notes": new_notes.strip()
+                    }])
+                    st.session_state.crm_df = pd.concat([new_row, st.session_state.crm_df], ignore_index=True)
+                    st.success(f"Added **{new_company}** to your CRM directory!")
+
+    st.markdown("---")
+
+    # Live Search & Filter Controls
+    s_col1, s_col2, s_col3 = st.columns([2, 1, 1])
+    with s_col1:
+        search_term = st.text_input("🔍 Search Contacts", placeholder="Search company, name, country, email, or notes...", key="crm_search")
+    with s_col2:
+        commodities_list = ["All Commodities"] + sorted(
+            [str(x) for x in st.session_state.crm_df["Commodity Interest"].dropna().unique() if str(x).strip() != ""]
+        )
+        filter_commodity = st.selectbox("Filter by Commodity", commodities_list, key="crm_filter_comm")
+    with s_col3:
+        statuses_list = ["All Statuses"] + sorted(
+            [str(x) for x in st.session_state.crm_df["Status"].dropna().unique() if str(x).strip() != ""]
+        )
+        filter_status = st.selectbox("Filter by Status", statuses_list, key="crm_filter_status")
+
+    # Apply Filters
+    filtered_df = st.session_state.crm_df.copy()
+
+    if search_term.strip():
+        mask = filtered_df.astype(str).apply(lambda col: col.str.contains(search_term.strip(), case=False, na=False)).any(axis=1)
+        filtered_df = filtered_df[mask]
+
+    if filter_commodity != "All Commodities":
+        filtered_df = filtered_df[filtered_df["Commodity Interest"].astype(str) == filter_commodity]
+
+    if filter_status != "All Statuses":
+        filtered_df = filtered_df[filtered_df["Status"].astype(str) == filter_status]
+
+    # Metrics Bar
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Showing Contacts", f"{len(filtered_df)} of {len(st.session_state.crm_df)}")
+    m2.metric("Buyers", int((st.session_state.crm_df["Role"].astype(str) == "Buyer").sum()))
+    m3.metric("Suppliers / Mills", int((st.session_state.crm_df["Role"].astype(str).str.contains("Supplier", case=False, na=False)).sum()))
+
+    # Editable Table (when unfiltered, edits sync directly back to master CRM)
+    is_filtered = bool(search_term.strip()) or (filter_commodity != "All Commodities") or (filter_status != "All Statuses")
+
+    if is_filtered:
+        st.caption("Showing filtered results (clear search/filters to edit cells or delete rows directly in the master table).")
+        st.dataframe(filtered_df, use_container_width=True, hide_index=True)
     else:
-        st.info("💡 Tip: Upload your CSV or Excel contact file here to instantly view, search, and manage global buyers and suppliers directly inside your CTRM platform.")
-        
-        sample_df = pd.DataFrame({
-            "Company": ["Global Foods Ltd", "EuroGrain S.A.", "Middle East Imports"],
-            "Contact Person": ["John Smith", "Marie Dupont", "Ahmed Al-Mansoor"],
-            "Commodity Interest": ["ICUMSA 45 Sugar", "Non-GMO Soybeans", "1121 Basmati Rice"],
-            "Status": ["Active Negotiation", "Prospecting", "Contract Signed"]
-        })
-        st.write("**Sample Contact Directory Preview:**")
-        st.dataframe(sample_df, use_container_width=True)
+        st.caption("Tip: Click any cell below to edit details directly, or select a row on the left and press Delete to remove it.")
+        edited_df = st.data_editor(
+            st.session_state.crm_df,
+            num_rows="dynamic",
+            use_container_width=True,
+            key="crm_data_editor"
+        )
+        st.session_state.crm_df = edited_df
+
+    # Export Buttons (Excel & CSV)
+    st.markdown("---")
+    st.subheader("Export Updated CRM Directory")
+    d_col1, d_col2 = st.columns(2)
+    today_stamp = datetime.date.today().strftime("%Y%m%d")
+
+    with d_col1:
+        excel_bytes = convert_df_to_excel(st.session_state.crm_df)
+        st.download_button(
+            label="📥 Download Updated Excel (.xlsx)",
+            data=excel_bytes,
+            file_name=f"Konnectatrade_CRM_{today_stamp}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            type="primary",
+            key="btn_dl_crm_xlsx"
+        )
+
+    with d_col2:
+        csv_bytes = st.session_state.crm_df.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            label="📥 Download Updated CSV (.csv)",
+            data=csv_bytes,
+            file_name=f"Konnectatrade_CRM_{today_stamp}.csv",
+            mime="text/csv",
+            key="btn_dl_crm_csv"
+        )
 
 # --- TAB 5: RISK & INCOTERMS CALCULATOR ---
 with tab5:
