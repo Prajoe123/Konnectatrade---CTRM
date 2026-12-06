@@ -2,6 +2,8 @@ import streamlit as st
 from google import genai
 import pandas as pd
 import datetime
+from fpdf import FPDF
+from fpdf.fonts import FontFace
 
 # Try importing OpenAI for multi-vendor backup
 try:
@@ -26,7 +28,6 @@ class AIResponse:
 
 # Multi-Vendor Robust Fallback Engine (Gemini -> OpenAI Backup)
 def call_ai_with_failover(prompt):
-    # 1. Try Google Gemini Models First (Updated Dec 2026)
     if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"]:
         try:
             client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
@@ -44,7 +45,6 @@ def call_ai_with_failover(prompt):
         except Exception:
             pass
 
-    # 2. If Gemini fails or is busy (503), failover to OpenAI if configured
     if OPENAI_AVAILABLE and "OPENAI_API_KEY" in st.secrets and st.secrets["OPENAI_API_KEY"]:
         try:
             openai_client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
@@ -55,9 +55,116 @@ def call_ai_with_failover(prompt):
             reply_text = completion.choices[0].message.content
             return AIResponse(reply_text)
         except Exception as e:
-            raise Exception(f"All AI providers busy. Gemini 503 and OpenAI error: {e}")
+            raise Exception(f"All AI providers busy. Gemini and OpenAI error: {e}")
 
     raise Exception("No valid API keys configured in st.secrets (Gemini or OpenAI).")
+
+# Helper function to sanitize special characters for standard PDF fonts
+def clean_pdf_text(text):
+    return str(text).encode("latin-1", "replace").decode("latin-1")
+
+# Build Branded Commercial Quotation PDF
+def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, commodity, origin_port, packing, quantity_mt, unit_price, incoterm_q, payment_term, validity_days):
+    total_val = quantity_mt * unit_price
+    pdf = FPDF(format="A4")
+    pdf.set_margins(18, 18, 18)
+    pdf.add_page()
+
+    # Header Banner
+    pdf.set_fill_color(24, 58, 55)  # Deep Forest Green
+    pdf.rect(18, 18, 174, 24, style="F")
+    pdf.set_xy(23, 22)
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.set_text_color(255, 255, 255)
+    pdf.cell(0, 8, "KONNECTATRADE", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_x(23)
+    pdf.set_font("Helvetica", size=9)
+    pdf.set_text_color(220, 230, 228)
+    pdf.cell(0, 5, "International Commodity Trade & Brokerage | Dublin, Ireland | www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(12)
+
+    # Document Title & Reference
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.cell(0, 8, "OFFICIAL COMMERCIAL QUOTATION (FCO / SCO)", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_font("Helvetica", size=10)
+    pdf.set_text_color(80, 80, 80)
+    pdf.cell(0, 6, clean_pdf_text(f"Reference No: {quote_ref}   |   Issue Date: {issue_date}   |   Validity: {validity_days} Banking Days"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(6)
+
+    # Buyer Box
+    pdf.set_fill_color(245, 247, 246)
+    pdf.set_draw_color(200, 210, 208)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_text_color(24, 58, 55)
+    pdf.cell(0, 7, "  ISSUED TO (BUYER):", border="LTR", fill=True, new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_text_color(20, 20, 20)
+    pdf.cell(0, 6, clean_pdf_text(f"  {client_name}"), border="LR", fill=True, new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_font("Helvetica", size=10)
+    pdf.set_text_color(60, 60, 60)
+    pdf.cell(0, 6, clean_pdf_text(f"  {client_address if client_address else 'International Procurement Department'}"), border="LBR", fill=True, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(8)
+
+    # Commercial Offer Table
+    header_style = FontFace(emphasis="BOLD", color=255, fill_color=(24, 58, 55))
+    rows = [
+        ("Commodity & Specification", clean_pdf_text(commodity)),
+        ("Origin / Loading Port", clean_pdf_text(origin_port)),
+        ("Packaging", clean_pdf_text(packing)),
+        ("Contract Quantity", f"{quantity_mt:,.2f} Metric Tons (MT)"),
+        ("Delivery Terms (Incoterm)", clean_pdf_text(incoterm_q)),
+        ("Unit Price", f"USD ${unit_price:,.2f} / MT"),
+        ("Total Contract Value", f"USD ${total_val:,.2f}"),
+        ("Payment Instrument", clean_pdf_text(payment_term)),
+        ("Inspection", "SGS / Bureau Veritas at Loading Port (Seller's Expense)"),
+    ]
+
+    pdf.set_font("Helvetica", size=10)
+    pdf.set_text_color(20, 20, 20)
+    with pdf.table(
+        col_widths=(38, 62),
+        text_align=("LEFT", "LEFT"),
+        headings_style=header_style,
+        borders_layout="ALL",
+        line_height=7.5
+    ) as table:
+        table.row(["Commercial Parameter", "Offered Terms & Specifications"])
+        for param, val in rows:
+            table.row([param, val])
+
+    pdf.ln(8)
+
+    # Standard Trade Conditions
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_text_color(24, 58, 55)
+    pdf.cell(0, 6, "STANDARD COMMERCIAL CONDITIONS:", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_font("Helvetica", size=9)
+    pdf.set_text_color(60, 60, 60)
+    conditions = (
+        f"1. This quotation is valid for {validity_days} banking days from the date of issuance and is subject to final seller confirmation and vessel availability.\n"
+        "2. All transactions are conducted strictly under ICC Incoterms 2020 and UCP 600 banking rules.\n"
+        "3. Standard buyer KYC/CIS and Proof of Funds (BCL/RWA) are required prior to draft SPA issuance."
+    )
+    pdf.multi_cell(0, 5, clean_pdf_text(conditions))
+    pdf.ln(10)
+
+    # Sign-off
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_text_color(20, 20, 20)
+    pdf.cell(0, 6, "Authorized By:", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", size=10)
+    pdf.cell(0, 6, "Konnectatrade Operations & Trade Desk", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(0, 5, "Dublin, Ireland  |  info@konnectatrade.com  |  www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
+
+    return bytes(pdf.output())
 
 # Sidebar System Status & Quick Catalog Reference
 with st.sidebar:
@@ -237,53 +344,66 @@ with tab2:
 
 # --- TAB 3: QUOTATION & PDF GENERATOR ---
 with tab3:
-    st.header("Professional Trade Quotation Generator")
-    st.write("Create formal, headed price quotations for buyers with export terms and banking conditions.")
+    st.header("Professional Trade Quotation & PDF Generator")
+    st.write("Generate a branded Konnectatrade PDF quotation ready to send to buyers.")
+
+    default_ref = f"KT-{datetime.date.today().strftime('%Y%m%d')}-01"
+    today_str = datetime.date.today().strftime("%B %d, %Y")
 
     q_col1, q_col2 = st.columns(2)
     with q_col1:
+        quote_ref = st.text_input("Quotation Reference No.", value=default_ref, key="q_ref")
         client_name = st.text_input("Buyer / Company Name", value="Global Procurement Corp", key="q_client")
+        client_address = st.text_input("Buyer Location / Country", value="Rotterdam, Netherlands", key="q_addr")
         quotation_commodity = st.text_input("Commodity & Specification", value="Refined White Sugar ICUMSA 45", key="q_spec")
-        quantity_mt = st.number_input("Quantity (Metric Tons)", value=12500.0, key="q_qty")
+        origin_port = st.text_input("Origin / Loading Port", value="Santos Port, Brazil", key="q_origin")
+
     with q_col2:
-        unit_price = st.number_input("Unit Price ($/MT CIF)", value=485.00, key="q_price")
+        packing = st.text_input("Packaging Specification", value="50kg PP Woven Bags with PE Liner", key="q_pack")
+        quantity_mt = st.number_input("Quantity (Metric Tons)", min_value=1.0, value=12500.0, step=500.0, key="q_qty")
+        unit_price = st.number_input("Unit Price (USD / MT)", min_value=1.0, value=485.00, step=5.0, key="q_price")
         incoterm_q = st.selectbox("Incoterm", ["CIF Destination Port", "FOB Origin Port", "CFR Port of Discharge"], key="q_inc")
-        payment_term = st.selectbox("Payment Terms", ["Irrevocable, Confirmed L/C at Sight", "100% TT against shipping docs", "25% Advance, 75% against BL copy"], key="q_pay")
+        payment_term = st.selectbox(
+            "Payment Terms",
+            [
+                "Irrevocable, Confirmed L/C at Sight (100%)",
+                "DLC MT700 at Sight against Shipping Docs",
+                "100% TT against Copy of B/L & SGS",
+                "25% Advance TT, 75% against B/L Copy"
+            ],
+            key="q_pay"
+        )
+        validity_days = st.number_input("Offer Validity (Banking Days)", min_value=1, max_value=30, value=5, key="q_val")
 
     total_quote_value = quantity_mt * unit_price
 
-    quotation_text = f"""
-==================================================
-KONNECTATRADE - OFFICIAL COMMERCIAL QUOTATION
-Website: www.konnectatrade.com | Dublin, Ireland
-Date: {datetime.date.today().strftime('%B %d, %Y')}
-==================================================
+    st.markdown("---")
+    st.metric(label="Total Quotation Value (USD)", value=f"${total_quote_value:,.2f}")
 
-TO: {client_name}
+    pdf_bytes = build_quotation_pdf(
+        quote_ref=quote_ref,
+        issue_date=today_str,
+        client_name=client_name,
+        client_address=client_address,
+        commodity=quotation_commodity,
+        origin_port=origin_port,
+        packing=packing,
+        quantity_mt=quantity_mt,
+        unit_price=unit_price,
+        incoterm_q=incoterm_q,
+        payment_term=payment_term,
+        validity_days=validity_days
+    )
 
-We are pleased to submit our formal commercial offer as follows:
-
-- Commodity: {quotation_commodity}
-- Quantity: {quantity_mt:,.0f} Metric Tons (MT)
-- Unit Price: ${unit_price:,.2f} / MT ({incoterm_q})
-- Total Estimated Value: ${total_quote_value:,.2f} USD
-- Payment Terms: {payment_term}
-- Shipment: As per agreed contract schedule.
-
-This quotation is valid for 5 banking days from issuance.
-
-Authorized by Konnectatrade Operations Center
-==================================================
-"""
-
-    st.text_area("Quotation Preview", value=quotation_text, height=250, key="q_preview")
+    safe_filename = f"Konnectatrade_Quote_{client_name.replace(' ', '_')}_{quote_ref}.pdf"
 
     st.download_button(
-        label="📥 Download Quotation (.txt / Print to PDF)",
-        data=quotation_text,
-        file_name=f"Konnectatrade_Quotation_{client_name.replace(' ', '_')}.txt",
-        mime="text/plain",
-        key="btn_download"
+        label="📥 Download Official PDF Quotation (.pdf)",
+        data=pdf_bytes,
+        file_name=safe_filename,
+        mime="application/pdf",
+        type="primary",
+        key="btn_download_pdf"
     )
 
 # --- TAB 4: CONTACT CRM & SPREADSHEET ---
