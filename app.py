@@ -632,13 +632,12 @@ with tab5:
         commission_per_mt = st.number_input("Total Brokerage Commission / Markup ($ / MT)", min_value=0.5, value=10.00, step=0.5, key="comm_per_mt")
         buyer_gross_price = supplier_net_price + commission_per_mt
         st.info(f"**Buyer Gross Quote Price:** **${buyer_gross_price:,.2f} / MT**")
-
+konnecta_share_pct = st.slider("Konnectatrade Commission Share (%)", min_value=1, max_value=100, value=100, step=1, key="comm_share_pct")    
     with c_col2:
         st.subheader("2. Shipment Volume & Mandate Split")
         monthly_volume_mt = st.number_input("Shipment Volume per Month (MT)", min_value=100.0, value=12500.0, step=500.0, key="comm_vol_mt")
         contract_months = st.number_input("Contract Duration (Months — 1 for Spot)", min_value=1, max_value=60, value=12, step=1, key="comm_months")
-        konnecta_share_pct = st.slider("Konnectatrade Commission Share (%)", min_value=10, max_value=100, value=100, step=5, key="comm_share_pct")
-
+       
     # Commission Calculations
     total_contract_mt = monthly_volume_mt * contract_months
     monthly_gross_value = monthly_volume_mt * buyer_gross_price
