@@ -3,6 +3,7 @@ from google import genai
 import pandas as pd
 import datetime
 import requests
+import hmac
 from io import BytesIO
 from fpdf import FPDF
 from fpdf.fonts import FontFace
@@ -19,6 +20,34 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+# --- SECURITY LOGIN GATE ---
+def check_app_password():
+    configured_pw = st.secrets.get("APP_PASSWORD", "").strip()
+    if not configured_pw:
+        st.warning("⚠️ Security Notice: Add `APP_PASSWORD = \"your-password\"` in Streamlit Cloud Secrets to lock this dashboard.")
+        return True
+
+    if st.session_state.get("authenticated", False):
+        return True
+
+    st.title("🔒 Konnectatrade — CTRM Operations Center")
+    st.write("Authorized Personnel Only. Please enter your operations password to access the dashboard and buyer database.")
+
+    with st.form("login_form"):
+        entered_pw = st.text_input("Operations Password", type="password", placeholder="Enter password...")
+        login_btn = st.form_submit_button("Unlock Dashboard", type="primary")
+        if login_btn:
+            if hmac.compare_digest(entered_pw, configured_pw):
+                st.session_state.authenticated = True
+                st.rerun()
+            else:
+                st.error("Incorrect password. Access denied.")
+
+    return False
+
+if not check_app_password():
+    st.stop()
 
 st.title("🌾 Konnectatrade - CTRM Operations Center")
 st.write("Commodity Trading & Risk Management | Global Softs, Grains, Rice & Proteins")
@@ -203,11 +232,23 @@ def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, comm
 
 # Sidebar System Status & Quick Catalog Reference
 with st.sidebar:
+    if st.session_state.get("authenticated", False):
+        if st.button("🔒 Lock / Log Out", use_container_width=True):
+            st.session_state.authenticated = False
+            st.rerun()
+        st.markdown("---")
+
     st.header("⚙️ System Status")
     gemini_ok = "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"]
     openai_ok = OPENAI_AVAILABLE and "OPENAI_API_KEY" in st.secrets and st.secrets["OPENAI_API_KEY"]
     webapp_url = st.secrets.get("GSHEET_WEBAPP_URL", "").strip()
+    pw_ok = bool(st.secrets.get("APP_PASSWORD", "").strip())
     
+    if pw_ok:
+        st.success("Dashboard Lock: Active")
+    else:
+        st.warning("Dashboard Lock: Set APP_PASSWORD")
+
     if gemini_ok:
         st.success("Gemini API: Ready (Primary)")
     else:
