@@ -127,6 +127,48 @@ def sync_all_contacts_to_webapp(url, df):
     resp = requests.post(url, json={"action": "replace", "rows": rows_matrix}, timeout=15)
     resp.raise_for_status()
 
+# Preload Google Sheet CRM so Tab 3, Tab 4, and Tab 6 all share live contacts
+webapp_url = st.secrets.get("GSHEET_WEBAPP_URL", "").strip()
+gsheets_connected = False
+crm_load_error = None
+
+if webapp_url:
+    try:
+        if "crm_df" not in st.session_state or st.session_state.get("force_reload_crm", False):
+            st.session_state.crm_df = fetch_contacts_from_webapp(webapp_url)
+            st.session_state.force_reload_crm = False
+        gsheets_connected = True
+    except Exception as e:
+        crm_load_error = str(e)
+
+if "crm_df" not in st.session_state:
+    st.session_state.crm_df = pd.DataFrame([{
+        "Name": "John Doe",
+        "Company": "Global Trade Co",
+        "Role": "Procurement Manager",
+        "Category": "Buyer",
+        "Linked Profile": "https://linkedin.com/in/johndoe",
+        "Status": "Prospecting",
+        "Notes": "Interested in ICUMSA 45 Sugar"
+    }])
+
+def get_crm_dropdown_options(df):
+    options = ["— Manual Entry (Do Not Auto-Fill) —"]
+    mapping = {}
+    for idx, row in df.iterrows():
+        comp = str(row.get("Company", "")).strip()
+        name = str(row.get("Name", "")).strip()
+        cat = str(row.get("Category", "")).strip()
+        if not comp and not name:
+            continue
+        display_main = f"{comp} — {name}" if (comp and name) else (comp or name)
+        label = f"{display_main} [{cat}]" if cat else display_main
+        if label in mapping:
+            label = f"{label} (#{idx + 1})"
+        options.append(label)
+        mapping[label] = row.to_dict()
+    return options, mapping
+
 # Build Branded Commercial Quotation PDF
 def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, commodity, origin_port, packing, quantity_mt, unit_price, incoterm_q, payment_term, validity_days):
     total_val = quantity_mt * unit_price
@@ -397,7 +439,6 @@ with st.sidebar:
     st.header("⚙️ System Status")
     gemini_ok = "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"]
     openai_ok = OPENAI_AVAILABLE and "OPENAI_API_KEY" in st.secrets and st.secrets["OPENAI_API_KEY"]
-    webapp_url = st.secrets.get("GSHEET_WEBAPP_URL", "").strip()
     pw_ok = bool(st.secrets.get("APP_PASSWORD", "").strip())
     
     if pw_ok:
@@ -415,8 +456,10 @@ with st.sidebar:
     else:
         st.info("OpenAI API: Optional Backup")
 
-    if webapp_url:
-        st.success("Google Sheets CRM: Connected")
+    if gsheets_connected:
+        st.success(f"Google Sheets CRM: {len(st.session_state.crm_df)} Contacts")
+    elif webapp_url:
+        st.warning("Google Sheets CRM: Check URL")
     else:
         st.warning("Google Sheets CRM: Add Web App URL")
         
@@ -586,15 +629,35 @@ with tab3:
     st.header("Professional Trade Quotation & PDF Generator")
     st.write("Generate a branded Konnectatrade PDF quotation ready to send to buyers.")
 
+    crm_opts_q, crm_map_q = get_crm_dropdown_options(st.session_state.crm_df)
+    selected_crm_q = st.selectbox(
+        "📇 Auto-Fill Buyer from Google Sheet CRM (Optional)",
+        crm_opts_q,
+        key="q_crm_picker"
+    )
+    if selected_crm_q != st.session_state.get("last_q_crm_picker"):
+        st.session_state.last_q_crm_picker = selected_crm_q
+        if selected_crm_q in crm_map_q:
+            rec = crm_map_q[selected_crm_q]
+            st.session_state["q_client"] = rec.get("Company") or rec.get("Name") or "Global Procurement Corp"
+            notes_val = rec.get("Notes", "").strip()
+            if notes_val:
+                st.session_state["q_spec"] = notes_val
+
     default_ref = f"KT-{datetime.date.today().strftime('%Y%m%d')}-01"
     today_str = datetime.date.today().strftime("%B %d, %Y")
+
+    if "q_client" not in st.session_state:
+        st.session_state["q_client"] = "Global Procurement Corp"
+    if "q_spec" not in st.session_state:
+        st.session_state["q_spec"] = "Refined White Sugar ICUMSA 45"
 
     q_col1, q_col2 = st.columns(2)
     with q_col1:
         quote_ref = st.text_input("Quotation Reference No.", value=default_ref, key="q_ref")
-        client_name = st.text_input("Buyer / Company Name", value="Global Procurement Corp", key="q_client")
+        client_name = st.text_input("Buyer / Company Name", key="q_client")
         client_address = st.text_input("Buyer Location / Country", value="Rotterdam, Netherlands", key="q_addr")
-        quotation_commodity = st.text_input("Commodity & Specification", value="Refined White Sugar ICUMSA 45", key="q_spec")
+        quotation_commodity = st.text_input("Commodity & Specification", key="q_spec")
         origin_port = st.text_input("Origin / Loading Port", value="Santos Port, Brazil", key="q_origin")
 
     with q_col2:
@@ -650,27 +713,8 @@ with tab4:
     st.header("Contact CRM — Live Google Sheets Sync")
     st.write("Connected directly to your **LinkedIn Buyer Database** Google Sheet (`Sheet1`). All new contacts save automatically.")
 
-    gsheets_connected = False
-
-    if webapp_url:
-        try:
-            if "crm_df" not in st.session_state or st.session_state.get("force_reload_crm", False):
-                st.session_state.crm_df = fetch_contacts_from_webapp(webapp_url)
-                st.session_state.force_reload_crm = False
-            gsheets_connected = True
-        except Exception as e:
-            st.error(f"Could not connect to Google Apps Script URL: {e}")
-
-    if "crm_df" not in st.session_state:
-        st.session_state.crm_df = pd.DataFrame([{
-            "Name": "John Doe",
-            "Company": "Global Trade Co",
-            "Role": "Procurement Manager",
-            "Category": "Buyer",
-            "Linked Profile": "https://linkedin.com/in/johndoe",
-            "Status": "Prospecting",
-            "Notes": "interested in ICUMSA 45 Sugar"
-        }])
+    if crm_load_error:
+        st.error(f"Could not connect to Google Apps Script URL: {crm_load_error}")
 
     # Top Action Bar
     top_c1, top_c2 = st.columns([3, 1])
@@ -898,6 +942,37 @@ with tab6:
     st.header("NCNDA & IMFPA Legal Agreement PDF Generator")
     st.write("Generate branded ICC-compliant Non-Circumvention, Non-Disclosure, and Irrevocable Master Fee Protection Agreements.")
 
+    crm_opts_a, crm_map_a = get_crm_dropdown_options(st.session_state.crm_df)
+    selected_crm_a = st.selectbox(
+        "📇 Auto-Fill Counterparty from Google Sheet CRM (Optional)",
+        crm_opts_a,
+        key="agr_crm_picker"
+    )
+    if selected_crm_a != st.session_state.get("last_agr_crm_picker"):
+        st.session_state.last_agr_crm_picker = selected_crm_a
+        if selected_crm_a in crm_map_a:
+            rec = crm_map_a[selected_crm_a]
+            st.session_state["agr_comp_b"] = rec.get("Company") or rec.get("Name") or "Global Commodities Trading Ltd"
+            st.session_state["agr_rep_b"] = rec.get("Name") or "Managing Director"
+            if rec.get("Role", "").strip():
+                st.session_state["agr_role_b"] = rec.get("Role").strip()
+            profile_val = rec.get("Linked Profile", "").strip()
+            if "@" in profile_val:
+                st.session_state["agr_email_b"] = profile_val
+            if rec.get("Notes", "").strip():
+                st.session_state["agr_comm"] = rec.get("Notes").strip()
+
+    if "agr_comp_b" not in st.session_state:
+        st.session_state["agr_comp_b"] = "Global Commodities Trading Ltd"
+    if "agr_rep_b" not in st.session_state:
+        st.session_state["agr_rep_b"] = "Managing Director"
+    if "agr_role_b" not in st.session_state:
+        st.session_state["agr_role_b"] = "Director / Authorized Mandate"
+    if "agr_email_b" not in st.session_state:
+        st.session_state["agr_email_b"] = "contracts@counterparty.com"
+    if "agr_comm" not in st.session_state:
+        st.session_state["agr_comm"] = "Refined White Sugar ICUMSA 45"
+
     default_agr_ref = f"KT-AGR-{datetime.date.today().strftime('%Y%m%d')}-01"
     agr_today = datetime.date.today().strftime("%B %d, %Y")
 
@@ -918,16 +993,16 @@ with tab6:
         validity_years = st.number_input("Non-Circumvention Protection Period (Years)", min_value=1, max_value=10, value=5, key="agr_years")
 
     with a_col2:
-        party_b_company = st.text_input("Counterparty Company Name *", value="Global Commodities Trading Ltd", key="agr_comp_b")
-        party_b_rep = st.text_input("Counterparty Signatory Name *", value="Managing Director", key="agr_rep_b")
-        party_b_role = st.text_input("Counterparty Signatory Title", value="Director / Authorized Mandate", key="agr_role_b")
+        party_b_company = st.text_input("Counterparty Company Name *", key="agr_comp_b")
+        party_b_rep = st.text_input("Counterparty Signatory Name *", key="agr_rep_b")
+        party_b_role = st.text_input("Counterparty Signatory Title", key="agr_role_b")
         party_b_country = st.text_input("Counterparty Country / Jurisdiction", value="Netherlands", key="agr_country_b")
-        party_b_email = st.text_input("Counterparty Email Address", value="contracts@counterparty.com", key="agr_email_b")
+        party_b_email = st.text_input("Counterparty Email Address", key="agr_email_b")
 
     st.markdown("---")
     t_col1, t_col2, t_col3 = st.columns(3)
     with t_col1:
-        agr_commodity = st.text_input("Covered Commodity", value="Refined White Sugar ICUMSA 45", key="agr_comm")
+        agr_commodity = st.text_input("Covered Commodity", key="agr_comm")
     with t_col2:
         agr_qty = st.number_input("Contract Quantity (MT)", min_value=100.0, value=12500.0, step=500.0, key="agr_qty")
     with t_col3:
