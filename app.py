@@ -230,6 +230,159 @@ def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, comm
 
     return bytes(pdf.output())
 
+# Build Branded NCNDA / IMFPA Legal Agreement PDF
+def build_agreement_pdf(
+    doc_type,
+    agreement_ref,
+    effective_date,
+    party_a_rep,
+    party_b_company,
+    party_b_rep,
+    party_b_role,
+    party_b_country,
+    party_b_email,
+    commodity_desc,
+    contract_qty_mt,
+    commission_per_mt,
+    paymaster_bank,
+    governing_law,
+    validity_years
+):
+    pdf = FPDF(format="A4")
+    pdf.set_margins(18, 16, 18)
+    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.add_page()
+
+    # Header Banner
+    pdf.set_fill_color(24, 58, 55)
+    pdf.rect(18, 16, 174, 22, style="F")
+    pdf.set_xy(23, 20)
+    pdf.set_font("Helvetica", "B", 15)
+    pdf.set_text_color(255, 255, 255)
+    pdf.cell(0, 7, "KONNECTATRADE", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_x(23)
+    pdf.set_font("Helvetica", size=8.5)
+    pdf.set_text_color(220, 230, 228)
+    pdf.cell(0, 5, "International Commodity Trade & Brokerage | Dublin, Ireland | www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(10)
+
+    # Document Heading
+    if doc_type == "NCNDA (Non-Circumvention & Non-Disclosure Agreement)":
+        title_text = "NON-CIRCUMVENTION & NON-DISCLOSURE AGREEMENT (NCNDA)"
+    elif doc_type == "IMFPA (Irrevocable Master Fee Protection Agreement)":
+        title_text = "IRREVOCABLE MASTER FEE PROTECTION AGREEMENT (IMFPA)"
+    else:
+        title_text = "MASTER NCNDA & IRREVOCABLE FEE PROTECTION AGREEMENT (NCNDA / IMFPA)"
+
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.multi_cell(0, 6.5, clean_pdf_text(title_text))
+
+    pdf.set_font("Helvetica", size=9.5)
+    pdf.set_text_color(80, 80, 80)
+    pdf.cell(0, 6, clean_pdf_text(f"Agreement Ref: {agreement_ref}   |   Effective Date: {effective_date}   |   Governing Law: {governing_law}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    # Parties Summary Table
+    header_style = FontFace(emphasis="BOLD", color=255, fill_color=(24, 58, 55))
+    pdf.set_font("Helvetica", size=9.5)
+    pdf.set_text_color(20, 20, 20)
+    with pdf.table(
+        col_widths=(50, 50),
+        text_align=("LEFT", "LEFT"),
+        headings_style=header_style,
+        borders_layout="ALL",
+        line_height=6.5
+    ) as table:
+        table.row(["PARTY A (INTERMEDIARY / BENEFICIARY)", "PARTY B (COUNTERPARTY / PAYOR / PARTNER)"])
+        table.row([
+            clean_pdf_text(f"Company: Konnectatrade\nRepresentative: {party_a_rep}\nJurisdiction: Dublin, Ireland\nWeb/Email: www.konnectatrade.com | info@konnectatrade.com"),
+            clean_pdf_text(f"Company: {party_b_company}\nRepresentative: {party_b_rep} ({party_b_role})\nJurisdiction: {party_b_country}\nEmail: {party_b_email}")
+        ])
+
+    pdf.ln(6)
+
+    # Transaction & Fee Terms Box
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_text_color(24, 58, 55)
+    pdf.cell(0, 6, "1. TRANSACTION & COMMERCIAL PARAMETERS", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_font("Helvetica", size=9.5)
+    pdf.set_text_color(35, 35, 35)
+    tx_lines = [
+        f"- Commodity & Specification: {commodity_desc}",
+        f"- Estimated Contract Volume: {contract_qty_mt:,.2f} Metric Tons (MT) (including all rollovers, extensions, and additions)",
+    ]
+    if "IMFPA" in doc_type:
+        total_fee = contract_qty_mt * commission_per_mt
+        tx_lines.append(f"- Protected Brokerage Commission: USD ${commission_per_mt:,.2f} per Metric Ton (Total Est. Fee: USD ${total_fee:,.2f})")
+        tx_lines.append(f"- Settlement & Paymaster Banking Coordinates: {paymaster_bank}")
+    pdf.multi_cell(0, 5.2, clean_pdf_text("\n".join(tx_lines)))
+    pdf.ln(4)
+
+    # Operative Clauses
+    if "NCNDA" in doc_type:
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_text_color(24, 58, 55)
+        pdf.cell(0, 6, "2. NON-CIRCUMVENTION & NON-DISCLOSURE COVENANTS (ICC 500/600)", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", size=9.2)
+        pdf.set_text_color(35, 35, 35)
+        ncnda_body = (
+            f"a) Non-Circumvention: Each Party irrevocably agrees not to directly or indirectly contact, deal with, transact, or enter into any commercial agreement with any buyer, seller, mill, refinery, mandate, or banking source introduced by the other Party without the prior written consent of the introducing Party for a period of {validity_years} years from the Effective Date.\n"
+            "b) Non-Disclosure: All commercial offers (SCO/FCO), pricing structures, mill allocations, KYC/CIS packages, and transaction documents exchanged between the Parties are strictly confidential and shall not be disclosed to any third party except on a strict need-to-know banking/compliance basis.\n"
+            "c) Rollover Protection: This Agreement applies to the initial transaction and all subsequent renewals, extensions, rollovers, or new contracts between introduced counterparties."
+        )
+        pdf.multi_cell(0, 5, clean_pdf_text(ncnda_body))
+        pdf.ln(4)
+
+    if "IMFPA" in doc_type:
+        sec_num = "3" if "NCNDA" in doc_type else "2"
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_text_color(24, 58, 55)
+        pdf.cell(0, 6, f"{sec_num}. IRREVOCABLE FEE PROTECTION & PAYMENT TERMS", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", size=9.2)
+        pdf.set_text_color(35, 35, 35)
+        imfpa_body = (
+            f"a) Irrevocable Undertaking: The Payor irrevocably and unconditionally undertakes to pay Konnectatrade a brokerage commission of USD ${commission_per_mt:,.2f} per Metric Ton delivered and settled under the underlying Sale & Purchase Agreement (SPA).\n"
+            "b) Simultaneous Settlement: Commission payments shall be disbursed automatically and without set-off, deduction, or delay via SWIFT wire transfer (MT103) simultaneously upon settlement of each tranche/shipment Letter of Credit (DLC/SBLC) or TT payment.\n"
+            "c) Binding on Successors & Rollovers: This fee protection is irrevocable, unconditional, and applies equally to all contract extensions, rollovers, and repeat orders between the introduced Buyer and Seller."
+        )
+        pdf.multi_cell(0, 5, clean_pdf_text(imfpa_body))
+        pdf.ln(4)
+
+    # Governing Law & Arbitration
+    law_num = "4" if doc_type == "Combined NCNDA + IMFPA Master Agreement" else "3"
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_text_color(24, 58, 55)
+    pdf.cell(0, 6, f"{law_num}. GOVERNING LAW, ARBITRATION & ELECTRONIC EXECUTION", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", size=9.2)
+    pdf.set_text_color(35, 35, 35)
+    law_body = (
+        f"This Agreement is governed by and construed in accordance with the laws of {governing_law} and International Chamber of Commerce (ICC) rules. Any dispute arising out of this Agreement that cannot be settled amicably shall be finally resolved under ICC Arbitration rules. Signed copies transmitted electronically (PDF/email) shall be deemed valid and binding originals."
+    )
+    pdf.multi_cell(0, 5, clean_pdf_text(law_body))
+    pdf.ln(8)
+
+    # Signature Blocks
+    pdf.set_font("Helvetica", size=9.5)
+    pdf.set_text_color(20, 20, 20)
+    with pdf.table(
+        col_widths=(50, 50),
+        text_align=("LEFT", "LEFT"),
+        headings_style=header_style,
+        borders_layout="ALL",
+        line_height=6.5
+    ) as sig_table:
+        sig_table.row(["ACCEPTED & SIGNED FOR PARTY A", "ACCEPTED & SIGNED FOR PARTY B"])
+        sig_table.row([
+            clean_pdf_text(f"Entity: Konnectatrade\nName: {party_a_rep}\nTitle: Founder / Managing Director\n\nSignature: ___________________________\nDate: {effective_date}"),
+            clean_pdf_text(f"Entity: {party_b_company}\nName: {party_b_rep}\nTitle: {party_b_role}\n\nSignature: ___________________________\nDate: _______________________________")
+        ])
+
+    return bytes(pdf.output())
+
 # Sidebar System Status & Quick Catalog Reference
 with st.sidebar:
     if st.session_state.get("authenticated", False):
@@ -272,12 +425,13 @@ with st.sidebar:
     st.markdown("- **Proteins:** Frozen Chicken, Beef & Pork")
 
 # Comprehensive Multi-Tab Dashboard Structure
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
     "📊 Market Intelligence", 
-    "✍️ Buyer Outreach & Messages", 
-    "📄 Quotation & PDF Generator", 
-    "📇 Contact CRM (Google Sheets)", 
+    "✍️ Buyer Outreach", 
+    "📄 Quotation PDF", 
+    "📇 Contact CRM", 
     "💰 Commission & Incoterms", 
+    "📜 NCNDA / IMFPA", 
     "🔑 API Diagnostic"
 ])
 
@@ -736,8 +890,84 @@ with tab5:
         total_cif = base_fob + freight_cost + insurance_cost
         st.metric("Calculated CIF Price", f"${total_cif:,.2f} / MT")
 
-# --- TAB 6: API DIAGNOSTIC ---
+# --- TAB 6: NCNDA / IMFPA PDF AGREEMENT GENERATOR ---
 with tab6:
+    st.header("NCNDA & IMFPA Legal Agreement PDF Generator")
+    st.write("Generate branded ICC-compliant Non-Circumvention, Non-Disclosure, and Irrevocable Master Fee Protection Agreements.")
+
+    default_agr_ref = f"KT-AGR-{datetime.date.today().strftime('%Y%m%d')}-01"
+    agr_today = datetime.date.today().strftime("%B %d, %Y")
+
+    a_col1, a_col2 = st.columns(2)
+    with a_col1:
+        doc_type = st.selectbox(
+            "Agreement Type",
+            [
+                "Combined NCNDA + IMFPA Master Agreement",
+                "NCNDA (Non-Circumvention & Non-Disclosure Agreement)",
+                "IMFPA (Irrevocable Master Fee Protection Agreement)"
+            ],
+            key="agr_type"
+        )
+        agreement_ref = st.text_input("Agreement Reference No.", value=default_agr_ref, key="agr_ref")
+        party_a_rep = st.text_input("Konnectatrade Authorized Signatory", value="Jose Francis", key="agr_rep_a")
+        governing_law = st.selectbox("Governing Law & Jurisdiction", ["Ireland (Dublin)", "England & Wales (London)", "Switzerland (Zurich - ICC)"], key="agr_law")
+        validity_years = st.number_input("Non-Circumvention Protection Period (Years)", min_value=1, max_value=10, value=5, key="agr_years")
+
+    with a_col2:
+        party_b_company = st.text_input("Counterparty Company Name *", value="Global Commodities Trading Ltd", key="agr_comp_b")
+        party_b_rep = st.text_input("Counterparty Signatory Name *", value="Managing Director", key="agr_rep_b")
+        party_b_role = st.text_input("Counterparty Signatory Title", value="Director / Authorized Mandate", key="agr_role_b")
+        party_b_country = st.text_input("Counterparty Country / Jurisdiction", value="Netherlands", key="agr_country_b")
+        party_b_email = st.text_input("Counterparty Email Address", value="contracts@counterparty.com", key="agr_email_b")
+
+    st.markdown("---")
+    t_col1, t_col2, t_col3 = st.columns(3)
+    with t_col1:
+        agr_commodity = st.text_input("Covered Commodity", value="Refined White Sugar ICUMSA 45", key="agr_comm")
+    with t_col2:
+        agr_qty = st.number_input("Contract Quantity (MT)", min_value=100.0, value=12500.0, step=500.0, key="agr_qty")
+    with t_col3:
+        agr_comm_mt = st.number_input("Protected Commission ($ / MT)", min_value=0.5, value=10.0, step=0.5, key="agr_comm_mt")
+
+    paymaster_bank = st.text_input(
+        "Paymaster / Beneficiary Bank Coordinates (Shown on IMFPA)",
+        value="To be nominated by Konnectatrade upon SPA execution (SWIFT MT103 Direct Settlement)",
+        key="agr_bank"
+    )
+
+    agr_pdf_bytes = build_agreement_pdf(
+        doc_type=doc_type,
+        agreement_ref=agreement_ref,
+        effective_date=agr_today,
+        party_a_rep=party_a_rep,
+        party_b_company=party_b_company,
+        party_b_rep=party_b_rep,
+        party_b_role=party_b_role,
+        party_b_country=party_b_country,
+        party_b_email=party_b_email,
+        commodity_desc=agr_commodity,
+        contract_qty_mt=agr_qty,
+        commission_per_mt=agr_comm_mt,
+        paymaster_bank=paymaster_bank,
+        governing_law=governing_law,
+        validity_years=validity_years
+    )
+
+    clean_party_b = party_b_company.replace(" ", "_") if party_b_company.strip() else "Counterparty"
+    agr_filename = f"Konnectatrade_Agreement_{clean_party_b}_{agreement_ref}.pdf"
+
+    st.download_button(
+        label="📥 Download Signed-Ready Legal Agreement (.pdf)",
+        data=agr_pdf_bytes,
+        file_name=agr_filename,
+        mime="application/pdf",
+        type="primary",
+        key="btn_dl_agr_pdf"
+    )
+
+# --- TAB 7: API DIAGNOSTIC ---
+with tab7:
     st.header("Multi-Vendor API Diagnostic Center")
     if st.button("Run Full Multi-Vendor Connection Test", key="btn_diag"):
         try:
