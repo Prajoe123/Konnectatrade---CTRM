@@ -176,7 +176,8 @@ def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, comm
     pdf.ln(8)
 
     # Commercial Offer Table
-    header_style = FontFace(emphasis="BOLD", color=255, fill_color=(24, 58, 55))
+    header_style = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(24, 58, 55))
+    body_style = FontFace(color=(20, 20, 20), fill_color=(255, 255, 255))
     rows = [
         ("Commodity & Specification", clean_pdf_text(commodity)),
         ("Origin / Loading Port", clean_pdf_text(origin_port)),
@@ -190,7 +191,6 @@ def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, comm
     ]
 
     pdf.set_font("Helvetica", size=10)
-    pdf.set_text_color(20, 20, 20)
     with pdf.table(
         col_widths=(38, 62),
         text_align=("LEFT", "LEFT"),
@@ -200,7 +200,7 @@ def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, comm
     ) as table:
         table.row(["Commercial Parameter", "Offered Terms & Specifications"])
         for param, val in rows:
-            table.row([param, val])
+            table.row([param, val], style=body_style)
 
     pdf.ln(8)
 
@@ -285,10 +285,11 @@ def build_agreement_pdf(
     pdf.cell(0, 6, clean_pdf_text(f"Agreement Ref: {agreement_ref}   |   Effective Date: {effective_date}   |   Governing Law: {governing_law}"), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
 
-    # Parties Summary Table
-    header_style = FontFace(emphasis="BOLD", color=255, fill_color=(24, 58, 55))
+    # Parties Summary Table (Dark Green Background + Crisp White Font)
+    header_style = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(24, 58, 55))
+    dark_green_white_text = FontFace(color=(255, 255, 255), fill_color=(24, 58, 55))
+    pdf.set_draw_color(220, 230, 228)
     pdf.set_font("Helvetica", size=9.5)
-    pdf.set_text_color(20, 20, 20)
     with pdf.table(
         col_widths=(50, 50),
         text_align=("LEFT", "LEFT"),
@@ -300,8 +301,9 @@ def build_agreement_pdf(
         table.row([
             clean_pdf_text(f"Company: Konnectatrade\nRepresentative: {party_a_rep}\nJurisdiction: Dublin, Ireland\nWeb/Email: www.konnectatrade.com | info@konnectatrade.com"),
             clean_pdf_text(f"Company: {party_b_company}\nRepresentative: {party_b_rep} ({party_b_role})\nJurisdiction: {party_b_country}\nEmail: {party_b_email}")
-        ])
+        ], style=dark_green_white_text)
 
+    pdf.set_draw_color(0, 0, 0)
     pdf.ln(6)
 
     # Transaction & Fee Terms Box
@@ -365,9 +367,9 @@ def build_agreement_pdf(
     pdf.multi_cell(0, 5, clean_pdf_text(law_body))
     pdf.ln(8)
 
-    # Signature Blocks
+    # Signature Blocks (Dark Green Background + Crisp White Font)
+    pdf.set_draw_color(220, 230, 228)
     pdf.set_font("Helvetica", size=9.5)
-    pdf.set_text_color(20, 20, 20)
     with pdf.table(
         col_widths=(50, 50),
         text_align=("LEFT", "LEFT"),
@@ -379,8 +381,9 @@ def build_agreement_pdf(
         sig_table.row([
             clean_pdf_text(f"Entity: Konnectatrade\nName: {party_a_rep}\nTitle: Founder / Managing Director\n\nSignature: ___________________________\nDate: {effective_date}"),
             clean_pdf_text(f"Entity: {party_b_company}\nName: {party_b_rep}\nTitle: {party_b_role}\n\nSignature: ___________________________\nDate: _______________________________")
-        ])
+        ], style=dark_green_white_text)
 
+    pdf.set_draw_color(0, 0, 0)
     return bytes(pdf.output())
 
 # Sidebar System Status & Quick Catalog Reference
