@@ -101,41 +101,50 @@ def convert_df_to_excel(df):
         df.to_excel(writer, index=False, sheet_name="LinkedIn_Buyer_Database")
     return output.getvalue()
 
-# Google Apps Script Bridge Functions
+# Google Apps Script Bridge Functions (Token-Authenticated)
 EXPECTED_COLS = ["Name", "Company", "Role", "Category", "Linked Profile", "Status", "Notes"]
 
-def fetch_contacts_from_webapp(url):
-    resp = requests.get(url, timeout=15)
+def fetch_contacts_from_webapp(url, token):
+    resp = requests.get(url, params={"token": token}, timeout=15)
     resp.raise_for_status()
-    rows = resp.json()
-    if not rows or len(rows) < 1:
+    data = resp.json()
+    if isinstance(data, dict) and data.get("error"):
+        raise Exception(f"Apps Script rejected request: {data['error']} (verify GSHEET_SECRET_TOKEN matches Code.gs)")
+    if not data or len(data) < 1:
         return pd.DataFrame(columns=EXPECTED_COLS)
-    headers = [str(h).strip() for h in rows[0]]
-    data_rows = rows[1:] if len(rows) > 1 else []
+    headers = [str(h).strip() for h in data[0]]
+    data_rows = data[1:] if len(data) > 1 else []
     df = pd.DataFrame(data_rows, columns=headers)
     for col in EXPECTED_COLS:
         if col not in df.columns:
             df[col] = "Prospecting" if col == "Status" else ""
     return df[EXPECTED_COLS].fillna("").astype(str)
 
-def add_contact_to_webapp(url, row_values):
-    resp = requests.post(url, json={"action": "add", "row": row_values}, timeout=15)
+def add_contact_to_webapp(url, token, row_values):
+    resp = requests.post(url, json={"token": token, "action": "add", "row": row_values}, timeout=15)
     resp.raise_for_status()
+    res_json = resp.json()
+    if isinstance(res_json, dict) and res_json.get("error"):
+        raise Exception(f"Apps Script rejected write: {res_json['error']}")
 
-def sync_all_contacts_to_webapp(url, df):
+def sync_all_contacts_to_webapp(url, token, df):
     rows_matrix = [EXPECTED_COLS] + df[EXPECTED_COLS].fillna("").astype(str).values.tolist()
-    resp = requests.post(url, json={"action": "replace", "rows": rows_matrix}, timeout=15)
+    resp = requests.post(url, json={"token": token, "action": "replace", "rows": rows_matrix}, timeout=15)
     resp.raise_for_status()
+    res_json = resp.json()
+    if isinstance(res_json, dict) and res_json.get("error"):
+        raise Exception(f"Apps Script rejected sync: {res_json['error']}")
 
 # Preload Google Sheet CRM so Tab 3, Tab 4, and Tab 6 all share live contacts
 webapp_url = st.secrets.get("GSHEET_WEBAPP_URL", "").strip()
+webapp_token = st.secrets.get("GSHEET_SECRET_TOKEN", "").strip()
 gsheets_connected = False
 crm_load_error = None
 
 if webapp_url:
     try:
         if "crm_df" not in st.session_state or st.session_state.get("force_reload_crm", False):
-            st.session_state.crm_df = fetch_contacts_from_webapp(webapp_url)
+            st.session_state.crm_df = fetch_contacts_from_webapp(webapp_url, webapp_token)
             st.session_state.force_reload_crm = False
         gsheets_connected = True
     except Exception as e:
@@ -456,10 +465,12 @@ with st.sidebar:
     else:
         st.info("OpenAI API: Optional Backup")
 
-    if gsheets_connected:
-        st.success(f"Google Sheets CRM: {len(st.session_state.crm_df)} Contacts")
+    if gsheets_connected and webapp_token:
+        st.success(f"CRM Bridge: Token-Locked ({len(st.session_state.crm_df)})")
+    elif gsheets_connected:
+        st.warning("CRM Bridge: Add GSHEET_SECRET_TOKEN")
     elif webapp_url:
-        st.warning("Google Sheets CRM: Check URL")
+        st.warning("CRM Bridge: Check URL / Token")
     else:
         st.warning("Google Sheets CRM: Add Web App URL")
         
@@ -719,10 +730,12 @@ with tab4:
     # Top Action Bar
     top_c1, top_c2 = st.columns([3, 1])
     with top_c1:
-        if gsheets_connected:
-            st.success("✅ Live Sync Active: LinkedIn Buyer Database (Sheet1)")
+        if gsheets_connected and webapp_token:
+            st.success("✅ Token-Locked Live Sync Active: LinkedIn Buyer Database (Sheet1)")
+        elif gsheets_connected:
+            st.warning("Live Sync Active — add GSHEET_SECRET_TOKEN in Secrets to enable token verification.")
         else:
-            st.warning("Add GSHEET_WEBAPP_URL to Streamlit Secrets to enable live auto-save to Google Sheets.")
+            st.warning("Add GSHEET_WEBAPP_URL and GSHEET_SECRET_TOKEN to Streamlit Secrets.")
     with top_c2:
         if st.button("🔄 Refresh from Google Sheet", key="btn_refresh_gsheet"):
             st.session_state.force_reload_crm = True
@@ -766,9 +779,9 @@ with tab4:
                     if gsheets_connected and webapp_url:
                         try:
                             if len(st.session_state.crm_df) == 1:
-                                sync_all_contacts_to_webapp(webapp_url, st.session_state.crm_df)
+                                sync_all_contacts_to_webapp(webapp_url, webapp_token, st.session_state.crm_df)
                             else:
-                                add_contact_to_webapp(webapp_url, [new_record[c] for c in EXPECTED_COLS])
+                                add_contact_to_webapp(webapp_url, webapp_token, [new_record[c] for c in EXPECTED_COLS])
                             st.success(f"Saved **{new_name or new_company}** directly to your Google Sheet!")
                             st.session_state.force_reload_crm = True
                             st.rerun()
@@ -831,7 +844,7 @@ with tab4:
             st.session_state.crm_df = edited_df
             if gsheets_connected and webapp_url:
                 try:
-                    sync_all_contacts_to_webapp(webapp_url, edited_df)
+                    sync_all_contacts_to_webapp(webapp_url, webapp_token, edited_df)
                     st.success("All table edits synced to your LinkedIn Buyer Database Google Sheet!")
                     st.session_state.force_reload_crm = True
                 except Exception as sync_err:
