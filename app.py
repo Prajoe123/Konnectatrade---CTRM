@@ -236,7 +236,7 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "✍️ Buyer Outreach & Messages", 
     "📄 Quotation & PDF Generator", 
     "📇 Contact CRM (Google Sheets)", 
-    "📐 Risk & Incoterms Calculator", 
+    "💰 Commission & Incoterms", 
     "🔑 API Diagnostic"
 ])
 
@@ -618,26 +618,82 @@ with tab4:
             key="btn_dl_crm_csv"
         )
 
-# --- TAB 5: RISK & INCOTERMS CALCULATOR ---
+# --- TAB 5: BROKERAGE COMMISSION, MARGIN & INCOTERMS CALCULATOR ---
 with tab5:
-    st.header("Risk Exposure & Incoterms Cost Buildup")
-    st.write("Calculate cargo financial exposure and FOB vs. CFR/CIF price buildups.")
+    st.header("Brokerage Commission, Margin & Incoterms Calculator")
+    st.write("Structure your supplier-to-buyer markup, calculate monthly and annual commission payouts, and model sub-broker splits.")
 
-    r_col1, r_col2 = st.columns(2)
-    with r_col1:
-        st.subheader("Cargo Exposure Calculator")
-        cargo_tons = st.number_input("Cargo Volume (MT)", min_value=100.0, value=12500.0, step=500.0, key="exp_tons")
-        contract_price = st.number_input("Unit Price ($/MT)", min_value=1.0, value=480.0, step=10.0, key="exp_price")
-        total_exposure = cargo_tons * contract_price
-        st.metric(label="Total Contract Value", value=f"${total_exposure:,.2f}")
+    c_col1, c_col2 = st.columns(2)
 
-    with r_col2:
-        st.subheader("Incoterms Price Buildup")
+    with c_col1:
+        st.subheader("1. Deal Pricing & Commission Markup")
+        deal_commodity = st.text_input("Deal Commodity & Terms", value="ICUMSA 45 Sugar — CIF Destination", key="comm_deal_name")
+        supplier_net_price = st.number_input("Supplier Net Price ($ / MT)", min_value=1.0, value=475.00, step=1.0, key="comm_sup_price")
+        commission_per_mt = st.number_input("Total Brokerage Commission / Markup ($ / MT)", min_value=0.5, value=10.00, step=0.5, key="comm_per_mt")
+        buyer_gross_price = supplier_net_price + commission_per_mt
+        st.info(f"**Buyer Gross Quote Price:** **${buyer_gross_price:,.2f} / MT**")
+
+    with c_col2:
+        st.subheader("2. Shipment Volume & Mandate Split")
+        monthly_volume_mt = st.number_input("Shipment Volume per Month (MT)", min_value=100.0, value=12500.0, step=500.0, key="comm_vol_mt")
+        contract_months = st.number_input("Contract Duration (Months — 1 for Spot)", min_value=1, max_value=60, value=12, step=1, key="comm_months")
+        konnecta_share_pct = st.slider("Konnectatrade Commission Share (%)", min_value=10, max_value=100, value=100, step=5, key="comm_share_pct")
+
+    # Commission Calculations
+    total_contract_mt = monthly_volume_mt * contract_months
+    monthly_gross_value = monthly_volume_mt * buyer_gross_price
+    total_gross_value = total_contract_mt * buyer_gross_price
+
+    monthly_total_comm = monthly_volume_mt * commission_per_mt
+    total_contract_comm = total_contract_mt * commission_per_mt
+
+    konnecta_monthly_net = monthly_total_comm * (konnecta_share_pct / 100.0)
+    konnecta_total_net = total_contract_comm * (konnecta_share_pct / 100.0)
+    partner_total_payout = total_contract_comm - konnecta_total_net
+
+    st.markdown("---")
+    st.subheader("3. Payout & Deal Summary")
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Total Contract Volume", f"{total_contract_mt:,.0f} MT")
+    k2.metric("Gross Contract Value", f"${total_gross_value:,.2f}")
+    k3.metric("Konnectatrade Monthly Net", f"${konnecta_monthly_net:,.2f}")
+    k4.metric("Konnectatrade Total Net", f"${konnecta_total_net:,.2f}")
+
+    summary_rows = [
+        {"Metric": "Commodity & Delivery Terms", "Value": deal_commodity},
+        {"Metric": "Supplier Net Price", "Value": f"USD ${supplier_net_price:,.2f} / MT"},
+        {"Metric": "Total Brokerage Commission", "Value": f"USD ${commission_per_mt:,.2f} / MT"},
+        {"Metric": "Buyer Gross Quote Price", "Value": f"USD ${buyer_gross_price:,.2f} / MT"},
+        {"Metric": "Monthly Volume × Duration", "Value": f"{monthly_volume_mt:,.0f} MT × {contract_months} month(s) = {total_contract_mt:,.0f} MT"},
+        {"Metric": "Monthly Gross Invoice Value", "Value": f"USD ${monthly_gross_value:,.2f}"},
+        {"Metric": "Total Gross Contract Value", "Value": f"USD ${total_gross_value:,.2f}"},
+        {"Metric": f"Konnectatrade Net Share ({konnecta_share_pct}%)", "Value": f"USD ${konnecta_total_net:,.2f} (${konnecta_monthly_net:,.2f} / mo)"},
+        {"Metric": f"Co-Broker / Mandate Share ({100 - konnecta_share_pct}%)", "Value": f"USD ${partner_total_payout:,.2f}"},
+    ]
+    summary_df = pd.DataFrame(summary_rows)
+    st.dataframe(summary_df, use_container_width=True, hide_index=True)
+
+    st.download_button(
+        label="📥 Download Deal Commission Sheet (.csv)",
+        data=summary_df.to_csv(index=False).encode("utf-8"),
+        file_name=f"Konnectatrade_Commission_Sheet_{datetime.date.today().strftime('%Y%m%d')}.csv",
+        mime="text/csv",
+        key="btn_dl_comm_csv"
+    )
+
+    st.markdown("---")
+    st.subheader("4. Incoterms FOB → CIF Cost Buildup")
+    i_col1, i_col2, i_col3, i_col4 = st.columns(4)
+    with i_col1:
         base_fob = st.number_input("Base FOB Price ($/MT)", value=450.0, key="inc_fob")
+    with i_col2:
         freight_cost = st.number_input("Ocean Freight ($/MT)", value=45.0, key="inc_freight")
+    with i_col3:
         insurance_cost = st.number_input("Marine Insurance ($/MT)", value=3.5, key="inc_ins")
+    with i_col4:
         total_cif = base_fob + freight_cost + insurance_cost
-        st.success(f"Calculated CIF Landed Price: **${total_cif:,.2f} / MT**")
+        st.metric("Calculated CIF Price", f"${total_cif:,.2f} / MT")
 
 # --- TAB 6: API DIAGNOSTIC ---
 with tab6:
