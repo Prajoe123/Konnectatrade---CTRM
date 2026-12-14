@@ -2,6 +2,7 @@ import streamlit as st
 from google import genai
 import pandas as pd
 import datetime
+import requests
 from io import BytesIO
 from fpdf import FPDF
 from fpdf.fonts import FontFace
@@ -68,8 +69,34 @@ def clean_pdf_text(text):
 def convert_df_to_excel(df):
     output = BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        df.to_excel(writer, index=False, sheet_name="Konnectatrade_CRM")
+        df.to_excel(writer, index=False, sheet_name="LinkedIn_Buyer_Database")
     return output.getvalue()
+
+# Google Apps Script Bridge Functions
+EXPECTED_COLS = ["Name", "Company", "Role", "Category", "Linked Profile", "Status", "Notes"]
+
+def fetch_contacts_from_webapp(url):
+    resp = requests.get(url, timeout=15)
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows or len(rows) < 1:
+        return pd.DataFrame(columns=EXPECTED_COLS)
+    headers = [str(h).strip() for h in rows[0]]
+    data_rows = rows[1:] if len(rows) > 1 else []
+    df = pd.DataFrame(data_rows, columns=headers)
+    for col in EXPECTED_COLS:
+        if col not in df.columns:
+            df[col] = "Prospecting" if col == "Status" else ""
+    return df[EXPECTED_COLS].fillna("").astype(str)
+
+def add_contact_to_webapp(url, row_values):
+    resp = requests.post(url, json={"action": "add", "row": row_values}, timeout=15)
+    resp.raise_for_status()
+
+def sync_all_contacts_to_webapp(url, df):
+    rows_matrix = [EXPECTED_COLS] + df[EXPECTED_COLS].fillna("").astype(str).values.tolist()
+    resp = requests.post(url, json={"action": "replace", "rows": rows_matrix}, timeout=15)
+    resp.raise_for_status()
 
 # Build Branded Commercial Quotation PDF
 def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, commodity, origin_port, packing, quantity_mt, unit_price, incoterm_q, payment_term, validity_days):
@@ -179,6 +206,7 @@ with st.sidebar:
     st.header("⚙️ System Status")
     gemini_ok = "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"]
     openai_ok = OPENAI_AVAILABLE and "OPENAI_API_KEY" in st.secrets and st.secrets["OPENAI_API_KEY"]
+    webapp_url = st.secrets.get("GSHEET_WEBAPP_URL", "").strip()
     
     if gemini_ok:
         st.success("Gemini API: Ready (Primary)")
@@ -189,6 +217,11 @@ with st.sidebar:
         st.success("OpenAI API: Ready (Backup)")
     else:
         st.info("OpenAI API: Optional Backup")
+
+    if webapp_url:
+        st.success("Google Sheets CRM: Connected")
+    else:
+        st.warning("Google Sheets CRM: Add Web App URL")
         
     st.markdown("---")
     st.markdown("### 📋 Active Portfolio Categories")
@@ -202,7 +235,7 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "📊 Market Intelligence", 
     "✍️ Buyer Outreach & Messages", 
     "📄 Quotation & PDF Generator", 
-    "📇 Contact CRM & Spreadsheet", 
+    "📇 Contact CRM (Google Sheets)", 
     "📐 Risk & Incoterms Calculator", 
     "🔑 API Diagnostic"
 ])
@@ -414,101 +447,105 @@ with tab3:
         key="btn_download_pdf"
     )
 
-# --- TAB 4: INTERACTIVE CONTACT CRM ---
+# --- TAB 4: LIVE GOOGLE SHEETS CONTACT CRM ---
 with tab4:
-    st.header("Interactive Contact CRM & Trade Directory")
-    st.write("Search, filter, add new buyers or suppliers, edit cells directly, and export your updated directory.")
+    st.header("Contact CRM — Live Google Sheets Sync")
+    st.write("Connected directly to your **LinkedIn Buyer Database** Google Sheet (`Sheet1`). All new contacts save automatically.")
 
-    # Initialize CRM database in session_state so edits persist during the session
-    if "crm_df" not in st.session_state:
-        st.session_state.crm_df = pd.DataFrame({
-            "Company": ["Global Foods Ltd", "EuroGrain S.A.", "Middle East Imports", "Usina Brasil Açúcar"],
-            "Role": ["Buyer", "Buyer", "Buyer", "Supplier / Mill"],
-            "Contact Person": ["John Smith", "Marie Dupont", "Ahmed Al-Mansoor", "Carlos Silva"],
-            "Email / Phone": ["j.smith@globalfoods.uk", "m.dupont@eurograin.fr", "ahmed@meimports.ae", "csilva@usinabrasil.com.br"],
-            "Country": ["United Kingdom", "France", "UAE", "Brazil"],
-            "Commodity Interest": ["ICUMSA 45 Sugar", "Non-GMO Soybeans", "1121 Basmati Rice", "ICUMSA 45 Sugar"],
-            "Status": ["Active Negotiation", "Prospecting", "Contract Signed", "Verified Supplier"],
-            "Notes": ["25,000 MT CIF Rotterdam", "Requested Q1 quote", "LC MT700 confirmed", "FOB Santos allocation ready"]
-        })
+    gsheets_connected = False
 
-    if "last_uploaded_crm" not in st.session_state:
-        st.session_state.last_uploaded_crm = None
-
-    # Upload existing CSV or Excel file
-    uploaded_file = st.file_uploader(
-        "Import Existing Contact Spreadsheet (.csv or .xlsx)",
-        type=["csv", "xlsx"],
-        key="file_crm"
-    )
-
-    if uploaded_file is not None and uploaded_file.name != st.session_state.last_uploaded_crm:
+    if webapp_url:
         try:
-            if uploaded_file.name.endswith(".csv"):
-                loaded_df = pd.read_csv(uploaded_file)
-            else:
-                loaded_df = pd.read_excel(uploaded_file)
-
-            # Ensure standard CRM columns exist even if uploaded file has fewer columns
-            required_cols = ["Company", "Role", "Contact Person", "Email / Phone", "Country", "Commodity Interest", "Status", "Notes"]
-            for col in required_cols:
-                if col not in loaded_df.columns:
-                    loaded_df[col] = ""
-
-            st.session_state.crm_df = loaded_df
-            st.session_state.last_uploaded_crm = uploaded_file.name
-            st.success(f"Imported {len(loaded_df)} contacts from {uploaded_file.name}!")
+            if "crm_df" not in st.session_state or st.session_state.get("force_reload_crm", False):
+                st.session_state.crm_df = fetch_contacts_from_webapp(webapp_url)
+                st.session_state.force_reload_crm = False
+            gsheets_connected = True
         except Exception as e:
-            st.error(f"Error reading file: {e}")
+            st.error(f"Could not connect to Google Apps Script URL: {e}")
 
-    # Add New Buyer / Supplier Form
-    with st.expander("➕ Add New Buyer or Supplier", expanded=False):
+    if "crm_df" not in st.session_state:
+        st.session_state.crm_df = pd.DataFrame([{
+            "Name": "John Doe",
+            "Company": "Global Trade Co",
+            "Role": "Procurement Manager",
+            "Category": "Buyer",
+            "Linked Profile": "https://linkedin.com/in/johndoe",
+            "Status": "Prospecting",
+            "Notes": "interested in ICUMSA 45 Sugar"
+        }])
+
+    # Top Action Bar
+    top_c1, top_c2 = st.columns([3, 1])
+    with top_c1:
+        if gsheets_connected:
+            st.success("✅ Live Sync Active: LinkedIn Buyer Database (Sheet1)")
+        else:
+            st.warning("Add GSHEET_WEBAPP_URL to Streamlit Secrets to enable live auto-save to Google Sheets.")
+    with top_c2:
+        if st.button("🔄 Refresh from Google Sheet", key="btn_refresh_gsheet"):
+            st.session_state.force_reload_crm = True
+            st.rerun()
+
+    # Add New Contact Form (Auto-Saves to Google Sheet)
+    with st.expander("➕ Add New Buyer or Supplier (Auto-Saves to Google Sheet)", expanded=False):
         with st.form("add_contact_form", clear_on_submit=True):
             f_col1, f_col2, f_col3 = st.columns(3)
             with f_col1:
+                new_name = st.text_input("Contact Name *")
                 new_company = st.text_input("Company Name *")
-                new_role = st.selectbox("Counterparty Role", ["Buyer", "Supplier / Mill", "Mandate / Broker", "Logistics / Freight"])
-                new_contact = st.text_input("Contact Person")
             with f_col2:
-                new_email = st.text_input("Email or WhatsApp / Phone")
-                new_country = st.text_input("Country / Port")
-                new_commodity = st.text_input("Commodity Interest", placeholder="e.g., ICUMSA 45 Sugar")
+                new_role = st.text_input("Job Title / Role", placeholder="e.g., Procurement Manager")
+                new_category = st.selectbox("Category", ["Buyer", "Supplier / Mill", "Mandate / Broker", "Logistics / Freight"])
             with f_col3:
+                new_linkedin = st.text_input("LinkedIn Profile URL or Email", placeholder="https://linkedin.com/in/...")
                 new_status = st.selectbox(
                     "Deal Status",
                     ["Prospecting", "KYC / NCNDA Sent", "FCO / Quote Issued", "Active Negotiation", "Contract Signed", "Verified Supplier"]
                 )
-                new_notes = st.text_input("Notes / Target Volume", placeholder="e.g., 12,500 MT/month CIF")
+            new_notes = st.text_input("Notes & Commodity Interest", placeholder="e.g., Interested in 12,500 MT ICUMSA 45 Sugar CIF Rotterdam")
 
-            submitted = st.form_submit_button("Save Contact to CRM", type="primary")
+            submitted = st.form_submit_button("Save Contact to Google Sheet", type="primary")
             if submitted:
-                if new_company.strip() == "":
-                    st.warning("Please enter a Company Name before saving.")
+                if new_company.strip() == "" and new_name.strip() == "":
+                    st.warning("Please enter at least a Contact Name or Company Name.")
                 else:
-                    new_row = pd.DataFrame([{
+                    new_record = {
+                        "Name": new_name.strip(),
                         "Company": new_company.strip(),
-                        "Role": new_role,
-                        "Contact Person": new_contact.strip(),
-                        "Email / Phone": new_email.strip(),
-                        "Country": new_country.strip(),
-                        "Commodity Interest": new_commodity.strip() if new_commodity.strip() else "General Commodities",
+                        "Role": new_role.strip(),
+                        "Category": new_category,
+                        "Linked Profile": new_linkedin.strip(),
                         "Status": new_status,
                         "Notes": new_notes.strip()
-                    }])
-                    st.session_state.crm_df = pd.concat([new_row, st.session_state.crm_df], ignore_index=True)
-                    st.success(f"Added **{new_company}** to your CRM directory!")
+                    }
+                    new_row_df = pd.DataFrame([new_record])
+                    st.session_state.crm_df = pd.concat([st.session_state.crm_df, new_row_df], ignore_index=True)
+
+                    if gsheets_connected and webapp_url:
+                        try:
+                            if len(st.session_state.crm_df) == 1:
+                                sync_all_contacts_to_webapp(webapp_url, st.session_state.crm_df)
+                            else:
+                                add_contact_to_webapp(webapp_url, [new_record[c] for c in EXPECTED_COLS])
+                            st.success(f"Saved **{new_name or new_company}** directly to your Google Sheet!")
+                            st.session_state.force_reload_crm = True
+                            st.rerun()
+                        except Exception as save_err:
+                            st.error(f"Could not write to Google Sheet: {save_err}")
+                    else:
+                        st.success(f"Added **{new_name or new_company}** locally (add GSHEET_WEBAPP_URL in Secrets to auto-save).")
 
     st.markdown("---")
 
     # Live Search & Filter Controls
     s_col1, s_col2, s_col3 = st.columns([2, 1, 1])
     with s_col1:
-        search_term = st.text_input("🔍 Search Contacts", placeholder="Search company, name, country, email, or notes...", key="crm_search")
+        search_term = st.text_input("🔍 Search Contacts", placeholder="Search name, company, commodity in notes...", key="crm_search")
     with s_col2:
-        commodities_list = ["All Commodities"] + sorted(
-            [str(x) for x in st.session_state.crm_df["Commodity Interest"].dropna().unique() if str(x).strip() != ""]
+        categories_list = ["All Categories"] + sorted(
+            [str(x) for x in st.session_state.crm_df["Category"].dropna().unique() if str(x).strip() != ""]
         )
-        filter_commodity = st.selectbox("Filter by Commodity", commodities_list, key="crm_filter_comm")
+        filter_category = st.selectbox("Filter by Category", categories_list, key="crm_filter_cat")
     with s_col3:
         statuses_list = ["All Statuses"] + sorted(
             [str(x) for x in st.session_state.crm_df["Status"].dropna().unique() if str(x).strip() != ""]
@@ -522,8 +559,8 @@ with tab4:
         mask = filtered_df.astype(str).apply(lambda col: col.str.contains(search_term.strip(), case=False, na=False)).any(axis=1)
         filtered_df = filtered_df[mask]
 
-    if filter_commodity != "All Commodities":
-        filtered_df = filtered_df[filtered_df["Commodity Interest"].astype(str) == filter_commodity]
+    if filter_category != "All Categories":
+        filtered_df = filtered_df[filtered_df["Category"].astype(str) == filter_category]
 
     if filter_status != "All Statuses":
         filtered_df = filtered_df[filtered_df["Status"].astype(str) == filter_status]
@@ -531,48 +568,52 @@ with tab4:
     # Metrics Bar
     m1, m2, m3 = st.columns(3)
     m1.metric("Showing Contacts", f"{len(filtered_df)} of {len(st.session_state.crm_df)}")
-    m2.metric("Buyers", int((st.session_state.crm_df["Role"].astype(str) == "Buyer").sum()))
-    m3.metric("Suppliers / Mills", int((st.session_state.crm_df["Role"].astype(str).str.contains("Supplier", case=False, na=False)).sum()))
+    m2.metric("Buyers", int((st.session_state.crm_df["Category"].astype(str) == "Buyer").sum()))
+    m3.metric("Suppliers / Mills", int((st.session_state.crm_df["Category"].astype(str).str.contains("Supplier", case=False, na=False)).sum()))
 
-    # Editable Table (when unfiltered, edits sync directly back to master CRM)
-    is_filtered = bool(search_term.strip()) or (filter_commodity != "All Commodities") or (filter_status != "All Statuses")
+    # Editable Table
+    is_filtered = bool(search_term.strip()) or (filter_category != "All Categories") or (filter_status != "All Statuses")
 
     if is_filtered:
-        st.caption("Showing filtered results (clear search/filters to edit cells or delete rows directly in the master table).")
+        st.caption("Showing filtered results (clear search/filters to edit cells directly in the Google Sheet table).")
         st.dataframe(filtered_df, use_container_width=True, hide_index=True)
     else:
-        st.caption("Tip: Click any cell below to edit details directly, or select a row on the left and press Delete to remove it.")
+        st.caption("Edit any cell below or delete rows, then click 'Sync Table Edits to Google Sheet' to save changes.")
         edited_df = st.data_editor(
             st.session_state.crm_df,
             num_rows="dynamic",
             use_container_width=True,
             key="crm_data_editor"
         )
-        st.session_state.crm_df = edited_df
+        if st.button("💾 Sync Table Edits to Google Sheet", type="primary", key="btn_sync_table"):
+            st.session_state.crm_df = edited_df
+            if gsheets_connected and webapp_url:
+                try:
+                    sync_all_contacts_to_webapp(webapp_url, edited_df)
+                    st.success("All table edits synced to your LinkedIn Buyer Database Google Sheet!")
+                    st.session_state.force_reload_crm = True
+                except Exception as sync_err:
+                    st.error(f"Failed to sync edits: {sync_err}")
+            else:
+                st.warning("Add GSHEET_WEBAPP_URL in Streamlit Secrets first.")
 
-    # Export Buttons (Excel & CSV)
+    # Backup Export Buttons
     st.markdown("---")
-    st.subheader("Export Updated CRM Directory")
     d_col1, d_col2 = st.columns(2)
     today_stamp = datetime.date.today().strftime("%Y%m%d")
-
     with d_col1:
-        excel_bytes = convert_df_to_excel(st.session_state.crm_df)
         st.download_button(
-            label="📥 Download Updated Excel (.xlsx)",
-            data=excel_bytes,
-            file_name=f"Konnectatrade_CRM_{today_stamp}.xlsx",
+            label="📥 Download Backup Excel (.xlsx)",
+            data=convert_df_to_excel(st.session_state.crm_df),
+            file_name=f"LinkedIn_Buyer_Database_{today_stamp}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            type="primary",
             key="btn_dl_crm_xlsx"
         )
-
     with d_col2:
-        csv_bytes = st.session_state.crm_df.to_csv(index=False).encode("utf-8")
         st.download_button(
-            label="📥 Download Updated CSV (.csv)",
-            data=csv_bytes,
-            file_name=f"Konnectatrade_CRM_{today_stamp}.csv",
+            label="📥 Download Backup CSV (.csv)",
+            data=st.session_state.crm_df.to_csv(index=False).encode("utf-8"),
+            file_name=f"LinkedIn_Buyer_Database_{today_stamp}.csv",
             mime="text/csv",
             key="btn_dl_crm_csv"
         )
