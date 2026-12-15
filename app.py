@@ -178,107 +178,232 @@ def get_crm_dropdown_options(df):
         mapping[label] = row.to_dict()
     return options, mapping
 
-# Build Branded Commercial Quotation PDF
-def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, commodity, origin_port, packing, quantity_mt, unit_price, incoterm_q, payment_term, validity_days):
-    total_val = quantity_mt * unit_price
+# Build 3-in-1 Trade Document PDF (FCO / SCO, LOI, or ICPO)
+def build_trade_doc_pdf(
+    doc_mode,
+    doc_ref,
+    issue_date,
+    validity_days,
+    buyer_company,
+    buyer_reg,
+    buyer_address,
+    buyer_rep,
+    buyer_title,
+    buyer_passport,
+    seller_recipient,
+    commodity,
+    origin_port,
+    packing,
+    tolerance_pct,
+    monthly_mt,
+    contract_months,
+    unit_price,
+    incoterm_q,
+    destination_port,
+    payment_term,
+    perf_bond,
+    procedures_text,
+    bank_name,
+    bank_address,
+    bank_swift,
+    bank_account,
+    bank_officer,
+    allow_soft_probe
+):
+    total_mt = monthly_mt * contract_months
+    total_val = total_mt * unit_price
+
     pdf = FPDF(format="A4")
-    pdf.set_margins(18, 18, 18)
+    pdf.set_margins(15, 14, 15)
+    pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
 
     # Header Banner
     pdf.set_fill_color(24, 58, 55)
-    pdf.rect(18, 18, 174, 24, style="F")
-    pdf.set_xy(23, 22)
-    pdf.set_font("Helvetica", "B", 16)
+    pdf.rect(15, 14, 180, 20, style="F")
+    pdf.set_xy(20, 17.5)
+    pdf.set_font("Helvetica", "B", 15)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(0, 8, "KONNECTATRADE", new_x="LMARGIN", new_y="NEXT")
+    if doc_mode in ["Full Corporate Offer (FCO)", "Soft Corporate Offer (SCO)"]:
+        pdf.cell(0, 7, "KONNECTATRADE", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_x(20)
+        pdf.set_font("Helvetica", size=8.3)
+        pdf.set_text_color(220, 230, 228)
+        pdf.cell(0, 4.8, "International Commodity Trade & Brokerage | Dublin, Ireland | www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
+    else:
+        pdf.cell(0, 7, clean_pdf_text(buyer_company.upper() if buyer_company.strip() else "BUYER CORPORATE LETTERHEAD"), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_x(20)
+        pdf.set_font("Helvetica", size=8.3)
+        pdf.set_text_color(220, 230, 228)
+        sub_line = f"Reg. No.: {buyer_reg or 'On File'}  |  {buyer_address or 'Corporate Procurement Division'}"
+        pdf.cell(0, 4.8, clean_pdf_text(sub_line), new_x="LMARGIN", new_y="NEXT")
 
-    pdf.set_x(23)
-    pdf.set_font("Helvetica", size=9)
-    pdf.set_text_color(220, 230, 228)
-    pdf.cell(0, 5, "International Commodity Trade & Brokerage | Dublin, Ireland | www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
-
-    pdf.ln(12)
-
-    # Document Title & Reference
-    pdf.set_text_color(20, 20, 20)
-    pdf.set_font("Helvetica", "B", 14)
-    pdf.cell(0, 8, "OFFICIAL COMMERCIAL QUOTATION (FCO / SCO)", new_x="LMARGIN", new_y="NEXT")
-
-    pdf.set_font("Helvetica", size=10)
-    pdf.set_text_color(80, 80, 80)
-    pdf.cell(0, 6, clean_pdf_text(f"Reference No: {quote_ref}   |   Issue Date: {issue_date}   |   Validity: {validity_days} Banking Days"), new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(6)
-
-    # Buyer Box
-    pdf.set_fill_color(245, 247, 246)
-    pdf.set_draw_color(200, 210, 208)
-    pdf.set_font("Helvetica", "B", 10)
-    pdf.set_text_color(24, 58, 55)
-    pdf.cell(0, 7, "  ISSUED TO (BUYER):", border="LTR", fill=True, new_x="LMARGIN", new_y="NEXT")
-
-    pdf.set_font("Helvetica", "B", 11)
-    pdf.set_text_color(20, 20, 20)
-    pdf.cell(0, 6, clean_pdf_text(f"  {client_name}"), border="LR", fill=True, new_x="LMARGIN", new_y="NEXT")
-
-    pdf.set_font("Helvetica", size=10)
-    pdf.set_text_color(60, 60, 60)
-    pdf.cell(0, 6, clean_pdf_text(f"  {client_address if client_address else 'International Procurement Department'}"), border="LBR", fill=True, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(8)
 
-    # Commercial Offer Table
-    header_style = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(24, 58, 55))
-    body_style = FontFace(color=(20, 20, 20), fill_color=(255, 255, 255))
-    rows = [
-        ("Commodity & Specification", clean_pdf_text(commodity)),
-        ("Origin / Loading Port", clean_pdf_text(origin_port)),
-        ("Packaging", clean_pdf_text(packing)),
-        ("Contract Quantity", f"{quantity_mt:,.2f} Metric Tons (MT)"),
-        ("Delivery Terms (Incoterm)", clean_pdf_text(incoterm_q)),
-        ("Unit Price", f"USD ${unit_price:,.2f} / MT"),
-        ("Total Contract Value", f"USD ${total_val:,.2f}"),
-        ("Payment Instrument", clean_pdf_text(payment_term)),
-        ("Inspection", "SGS / Bureau Veritas at Loading Port (Seller's Expense)"),
-    ]
+    # Document Title
+    title_map = {
+        "Full Corporate Offer (FCO)": "FULL CORPORATE OFFER (FCO)",
+        "Soft Corporate Offer (SCO)": "SOFT CORPORATE OFFER (SCO)",
+        "Buyer Letter of Intent (LOI)": "LETTER OF INTENT (LOI) — COMMERCIAL INQUIRY",
+        "Irrevocable Corporate Purchase Order (ICPO)": "IRREVOCABLE CORPORATE PURCHASE ORDER (ICPO)"
+    }
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 6.5, clean_pdf_text(title_map[doc_mode]), new_x="LMARGIN", new_y="NEXT")
 
-    pdf.set_font("Helvetica", size=10)
+    pdf.set_font("Helvetica", size=8.8)
+    pdf.set_text_color(75, 75, 75)
+    pdf.cell(0, 5.2, clean_pdf_text(f"Document Ref: {doc_ref}   |   Date: {issue_date}   |   Validity: {validity_days} Banking Days"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+
+    # Recipient / Counterparty Box
+    header_style = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(24, 58, 55))
+    dark_green_white_text = FontFace(color=(255, 255, 255), fill_color=(24, 58, 55))
+    body_style = FontFace(color=(20, 20, 20), fill_color=(255, 255, 255))
+    alt_style = FontFace(color=(20, 20, 20), fill_color=(245, 247, 246))
+
+    pdf.set_draw_color(220, 230, 228)
+    pdf.set_font("Helvetica", size=8.6)
     with pdf.table(
-        col_widths=(38, 62),
+        col_widths=(50, 50),
         text_align=("LEFT", "LEFT"),
         headings_style=header_style,
         borders_layout="ALL",
-        line_height=7.5
-    ) as table:
-        table.row(["Commercial Parameter", "Offered Terms & Specifications"])
-        for param, val in rows:
-            table.row([param, val], style=body_style)
+        line_height=5.0
+    ) as party_tbl:
+        if doc_mode in ["Full Corporate Offer (FCO)", "Soft Corporate Offer (SCO)"]:
+            party_tbl.row(["ISSUED BY (SELLER / MANDATE)", "ISSUED TO (BUYER)"])
+            party_tbl.row([
+                clean_pdf_text("Entity: Konnectatrade (Facilitator / Mandate)\nOrigin Desk: Dublin, Ireland\nContact: info@konnectatrade.com\nRules: ICC Incoterms 2020 & UCP 600"),
+                clean_pdf_text(f"Company: {buyer_company}\nReg. No.: {buyer_reg or 'Provided in CIS'}\nAddress: {buyer_address}\nAttn: {buyer_rep} ({buyer_title})")
+            ], style=dark_green_white_text)
+        else:
+            party_tbl.row(["ISSUED BY (BUYER KYC / CIS)", "ADDRESSED TO (SELLER / FACILITATOR)"])
+            party_tbl.row([
+                clean_pdf_text(f"Company: {buyer_company}\nReg. No.: {buyer_reg or 'Provided in CIS'}\nAddress: {buyer_address}\nSignatory: {buyer_rep} ({buyer_title})\nPassport / ID Ref: {buyer_passport or 'Attached in CIS'}"),
+                clean_pdf_text(f"To: {seller_recipient}\nVia Facilitator: Konnectatrade (Dublin, Ireland)\nEmail: info@konnectatrade.com\nRules: ICC Incoterms 2020 & UCP 600")
+            ], style=dark_green_white_text)
 
-    pdf.ln(8)
+    pdf.set_draw_color(0, 0, 0)
+    pdf.ln(4)
 
-    # Standard Trade Conditions
-    pdf.set_font("Helvetica", "B", 10)
+    # Opening Declaration
+    pdf.set_font("Helvetica", size=8.7)
+    pdf.set_text_color(30, 30, 30)
+    if doc_mode == "Full Corporate Offer (FCO)":
+        decl = f"We, Konnectatrade, on behalf of our verified Supplier/Mill, confirm with full corporate responsibility that we are ready, willing, and able to supply and deliver the commodity below subject to execution of a formal Sales & Purchase Agreement (SPA):"
+    elif doc_mode == "Soft Corporate Offer (SCO)":
+        decl = f"We, Konnectatrade, hereby present this non-binding Soft Corporate Offer (SCO) outlining indicative pricing and supply parameters, subject to Buyer's ICPO + CIS/KYC verification and final Mill allocation confirmation:"
+    elif doc_mode == "Buyer Letter of Intent (LOI)":
+        decl = f"We, {buyer_company}, hereby submit this good-faith Letter of Intent (LOI) confirming our commercial interest and financial readiness to purchase the commodity detailed below, subject to receipt of an acceptable FCO/SCO and execution of a mutually agreed SPA:"
+    else:
+        decl = f"We, {buyer_company}, acting through our duly authorized corporate officer, hereby issue this Irrevocable Corporate Purchase Order (ICPO) under UCP 600 and Incoterms 2020 rules, confirming with full legal and corporate responsibility that we are ready, willing, and able to purchase the following commodity:"
+    pdf.multi_cell(0, 4.6, clean_pdf_text(decl))
+    pdf.ln(3)
+
+    # Commercial Terms Table
+    schedule_str = f"{monthly_mt:,.0f} MT / month x {contract_months} month(s) = {total_mt:,.0f} Total MT (+/- {tolerance_pct}%)" if contract_months > 1 else f"{monthly_mt:,.0f} MT Spot Shipment (+/- {tolerance_pct}%)"
+    price_label = "Target / Indicative Price" if doc_mode == "Buyer Letter of Intent (LOI)" else "Offered / Contract Price"
+    val_label = "Estimated Total Value" if doc_mode == "Buyer Letter of Intent (LOI)" else "Total Contract Value"
+
+    spec_rows = [
+        ("Commodity & Specification", clean_pdf_text(commodity)),
+        ("Origin / Loading Port", clean_pdf_text(origin_port)),
+        ("Packaging", clean_pdf_text(packing)),
+        ("Quantity & Delivery Schedule", clean_pdf_text(schedule_str)),
+        ("Delivery Terms (Incoterm)", clean_pdf_text(f"{incoterm_q} — {destination_port}")),
+        (price_label, f"USD ${unit_price:,.2f} / MT"),
+        (val_label, f"USD ${total_val:,.2f}"),
+        ("Payment Instrument", clean_pdf_text(payment_term)),
+        ("Performance Bond", clean_pdf_text(perf_bond)),
+        ("Inspection", "SGS / Bureau Veritas for Quality & Quantity at Loading Port (Seller's Expense)"),
+    ]
+
+    pdf.set_font("Helvetica", size=8.5)
+    with pdf.table(
+        col_widths=(36, 64),
+        text_align=("LEFT", "LEFT"),
+        headings_style=header_style,
+        borders_layout="ALL",
+        line_height=5.2
+    ) as spec_tbl:
+        spec_tbl.row(["Commercial Parameter", "Terms & Specifications"])
+        for idx_r, (p_name, p_val) in enumerate(spec_rows):
+            r_style = alt_style if idx_r % 2 == 1 else body_style
+            spec_tbl.row([p_name, p_val], style=r_style)
+
+    pdf.ln(3.5)
+
+    # Buyer Banking Coordinates & Soft Probe (Shown on ICPO and optionally LOI)
+    if doc_mode == "Irrevocable Corporate Purchase Order (ICPO)":
+        pdf.set_font("Helvetica", "B", 9.3)
+        pdf.set_text_color(24, 58, 55)
+        pdf.cell(0, 5.2, "BUYER ISSUING BANK COORDINATES & SOFT PROBE AUTHORIZATION", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", size=8.4)
+        with pdf.table(
+            col_widths=(50, 50),
+            text_align=("LEFT", "LEFT"),
+            headings_style=header_style,
+            borders_layout="ALL",
+            line_height=5.0
+        ) as bank_tbl:
+            bank_tbl.row(["ISSUING BANK DETAILS", "ACCOUNT & COMPLIANCE OFFICER"])
+            bank_tbl.row([
+                clean_pdf_text(f"Bank Name: {bank_name}\nBank Address: {bank_address}\nSWIFT / BIC Code: {bank_swift}"),
+                clean_pdf_text(f"Account Name: {buyer_company}\nIBAN / Account No.: {bank_account}\nBank Officer / Tel: {bank_officer}")
+            ], style=body_style)
+        pdf.ln(2.5)
+        if allow_soft_probe:
+            pdf.set_font("Helvetica", size=8.4)
+            pdf.set_text_color(35, 35, 35)
+            probe_txt = f"Soft Probe Authorization: Buyer hereby authorizes Seller and Seller's nominated bank to conduct a bank-to-bank capability inquiry ('Soft Probe') with Buyer's issuing bank named above strictly to verify financial readiness for this transaction."
+            pdf.multi_cell(0, 4.4, clean_pdf_text(probe_txt))
+            pdf.ln(2.5)
+
+    # Transaction Procedures & Legal Notes
+    pdf.set_font("Helvetica", "B", 9.3)
     pdf.set_text_color(24, 58, 55)
-    pdf.cell(0, 6, "STANDARD COMMERCIAL CONDITIONS:", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 5.2, "TRANSACTION PROCEDURES & GOVERNING CONDITIONS", new_x="LMARGIN", new_y="NEXT")
 
-    pdf.set_font("Helvetica", size=9)
-    pdf.set_text_color(60, 60, 60)
-    conditions = (
-        f"1. This quotation is valid for {validity_days} banking days from the date of issuance and is subject to final seller confirmation and vessel availability.\n"
-        "2. All transactions are conducted strictly under ICC Incoterms 2020 and UCP 600 banking rules.\n"
-        "3. Standard buyer KYC/CIS and Proof of Funds (BCL/RWA) are required prior to draft SPA issuance."
-    )
-    pdf.multi_cell(0, 5, clean_pdf_text(conditions))
-    pdf.ln(10)
+    pdf.set_font("Helvetica", size=8.4)
+    pdf.set_text_color(35, 35, 35)
+    if doc_mode == "Buyer Letter of Intent (LOI)":
+        legal_note = (
+            f"1. Non-Binding Good-Faith Inquiry: This Letter of Intent is a non-binding expression of commercial interest valid for {validity_days} banking days and creates no binding purchase obligation until a formal Sales & Purchase Agreement (SPA) is executed by both principals.\n"
+            "2. Intermediary & Confidentiality Protection: All introductions and pricing disclosed pursuant to this LOI are protected under ICC Pub. No. 769 non-circumvention and non-disclosure principles."
+        )
+    else:
+        legal_note = (
+            f"{procedures_text.strip()}\n"
+            f"- Validity & Exclusivity: Valid for {validity_days} banking days from issuance. All intermediary/mandate commissions are protected via an Irrevocable Master Fee Protection Agreement (IMFPA) tied to the SPA."
+        )
+    pdf.multi_cell(0, 4.4, clean_pdf_text(legal_note))
+    pdf.ln(4)
 
-    # Sign-off
-    pdf.set_font("Helvetica", "B", 10)
-    pdf.set_text_color(20, 20, 20)
-    pdf.cell(0, 6, "Authorized By:", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", size=10)
-    pdf.cell(0, 6, "Konnectatrade Operations & Trade Desk", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_text_color(90, 90, 90)
-    pdf.cell(0, 5, "Dublin, Ireland  |  info@konnectatrade.com  |  www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
+    # Signature Block (Dark Green + Crisp White Font)
+    pdf.set_draw_color(220, 230, 228)
+    pdf.set_font("Helvetica", size=8.5)
+    with pdf.table(
+        col_widths=(50, 50),
+        text_align=("LEFT", "LEFT"),
+        headings_style=header_style,
+        borders_layout="ALL",
+        line_height=5.2
+    ) as sig_tbl:
+        if doc_mode in ["Full Corporate Offer (FCO)", "Soft Corporate Offer (SCO)"]:
+            sig_tbl.row(["ISSUED & SIGNED BY (KONNECTATRADE)", "ACKNOWLEDGED & ACCEPTED BY (BUYER)"])
+            sig_tbl.row([
+                clean_pdf_text(f"Entity: Konnectatrade (Dublin, Ireland)\nName: Jose Francis\nTitle: Founder / Managing Director\n\nSignature & Seal: _______________________\nDate: {issue_date}"),
+                clean_pdf_text(f"Entity: {buyer_company}\nName: {buyer_rep}\nTitle: {buyer_title}\n\nSignature & Seal: _______________________\nDate: ___________________________________")
+            ], style=dark_green_white_text)
+        else:
+            sig_tbl.row(["EXECUTED & SEALED BY (BUYER)", "RECEIVED & ACKNOWLEDGED BY (FACILITATOR)"])
+            sig_tbl.row([
+                clean_pdf_text(f"Entity: {buyer_company} ({buyer_reg or 'CIS On File'})\nName: {buyer_rep}\nTitle: {buyer_title}\n\nSignature & Corporate Seal: ________________\nDate: {issue_date}"),
+                clean_pdf_text(f"Entity: Konnectatrade (Dublin, Ireland)\nName: Jose Francis\nTitle: Founder / Managing Director\n\nSignature & Seal: _______________________\nDate: ___________________________________")
+            ], style=dark_green_white_text)
 
+    pdf.set_draw_color(0, 0, 0)
     return bytes(pdf.output())
 
 # Build Upgraded ICC Pub. No. 769 NCNDA / IMFPA PDF with Multi-Group Paymaster Splits, Notary & Bank Endorsement
@@ -607,7 +732,7 @@ with st.sidebar:
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
     "📊 Market Intelligence", 
     "✍️ Buyer Outreach", 
-    "📄 Quotation PDF", 
+    "📄 Trade Docs: FCO / LOI / ICPO", 
     "📇 Contact CRM", 
     "💰 Commission & Incoterms", 
     "📜 NCNDA / IMFPA", 
@@ -757,10 +882,21 @@ with tab2:
             except Exception as e:
                 st.error(f"Failed to generate message: {e}")
 
-# --- TAB 3: QUOTATION & PDF GENERATOR ---
+# --- TAB 3: 3-IN-1 TRADE DOCUMENT GENERATOR (FCO / SCO / LOI / ICPO) ---
 with tab3:
-    st.header("Professional Trade Quotation & PDF Generator")
-    st.write("Generate a branded Konnectatrade PDF quotation ready to send to buyers.")
+    st.header("3-in-1 Trade Document Generator (FCO / SCO / LOI / ICPO)")
+    st.write("Generate branded **Full/Soft Corporate Offers (FCO/SCO)**, **Buyer Letters of Intent (LOI)**, and bank-ready **Irrevocable Corporate Purchase Orders (ICPO)**.")
+
+    doc_mode = st.selectbox(
+        "Select Trade Document Type",
+        [
+            "Full Corporate Offer (FCO)",
+            "Soft Corporate Offer (SCO)",
+            "Buyer Letter of Intent (LOI)",
+            "Irrevocable Corporate Purchase Order (ICPO)"
+        ],
+        key="td_doc_mode"
+    )
 
     crm_opts_q, crm_map_q = get_crm_dropdown_options(st.session_state.crm_df)
     selected_crm_q = st.selectbox(
@@ -773,67 +909,150 @@ with tab3:
         if selected_crm_q in crm_map_q:
             rec = crm_map_q[selected_crm_q]
             st.session_state["q_client"] = rec.get("Company") or rec.get("Name") or "Global Procurement Corp"
+            st.session_state["q_rep"] = rec.get("Name") or "Procurement Director"
+            if rec.get("Role", "").strip():
+                st.session_state["q_rep_title"] = rec.get("Role").strip()
             notes_val = rec.get("Notes", "").strip()
             if notes_val:
                 st.session_state["q_spec"] = notes_val
 
-    default_ref = f"KT-{datetime.date.today().strftime('%Y%m%d')}-01"
+    prefix_map = {
+        "Full Corporate Offer (FCO)": "KT-FCO",
+        "Soft Corporate Offer (SCO)": "KT-SCO",
+        "Buyer Letter of Intent (LOI)": "KT-LOI",
+        "Irrevocable Corporate Purchase Order (ICPO)": "KT-ICPO"
+    }
+    default_ref = f"{prefix_map[doc_mode]}-{datetime.date.today().strftime('%Y%m%d')}-01"
     today_str = datetime.date.today().strftime("%B %d, %Y")
 
     if "q_client" not in st.session_state:
         st.session_state["q_client"] = "Global Procurement Corp"
+    if "q_rep" not in st.session_state:
+        st.session_state["q_rep"] = "Procurement Director"
+    if "q_rep_title" not in st.session_state:
+        st.session_state["q_rep_title"] = "Managing Director"
     if "q_spec" not in st.session_state:
         st.session_state["q_spec"] = "Refined White Sugar ICUMSA 45"
 
     q_col1, q_col2 = st.columns(2)
     with q_col1:
-        quote_ref = st.text_input("Quotation Reference No.", value=default_ref, key="q_ref")
-        client_name = st.text_input("Buyer / Company Name", key="q_client")
-        client_address = st.text_input("Buyer Location / Country", value="Rotterdam, Netherlands", key="q_addr")
-        quotation_commodity = st.text_input("Commodity & Specification", key="q_spec")
-        origin_port = st.text_input("Origin / Loading Port", value="Santos Port, Brazil", key="q_origin")
+        st.subheader("1. Counterparty & Reference Details")
+        quote_ref = st.text_input("Document Reference No.", value=default_ref, key="q_ref")
+        client_name = st.text_input("Buyer Company Name *", key="q_client")
+        buyer_reg = st.text_input("Buyer Company Reg. No.", value="", placeholder="e.g., KvK / Companies House", key="q_reg")
+        client_address = st.text_input("Buyer Registered Address / Country", value="Rotterdam, Netherlands", key="q_addr")
+        buyer_rep = st.text_input("Buyer Signatory Name", key="q_rep")
+        buyer_title = st.text_input("Buyer Signatory Title", key="q_rep_title")
+        buyer_passport = st.text_input("Buyer Signatory Passport / ID Ref (For ICPO KYC)", value="", key="q_pass")
+        seller_recipient = st.text_input("Addressed Seller / Mill Desk (For LOI / ICPO)", value="Verified Brazilian Sugar Mill / Exporter via Konnectatrade", key="q_seller_to")
 
     with q_col2:
+        st.subheader("2. Commodity, Volume & Commercial Terms")
+        quotation_commodity = st.text_input("Commodity & Specification", key="q_spec")
+        origin_port = st.text_input("Origin / Loading Port", value="Santos Port, Brazil", key="q_origin")
         packing = st.text_input("Packaging Specification", value="50kg PP Woven Bags with PE Liner", key="q_pack")
-        quantity_mt = st.number_input("Quantity (Metric Tons)", min_value=1.0, value=12500.0, step=500.0, key="q_qty")
+        v_col1, v_col2, v_col3 = st.columns(3)
+        with v_col1:
+            monthly_mt = st.number_input("Monthly Qty (MT)", min_value=100.0, value=12500.0, step=500.0, key="q_m_qty")
+        with v_col2:
+            contract_months = st.number_input("Months (1=Spot)", min_value=1, max_value=60, value=12, step=1, key="q_months")
+        with v_col3:
+            tolerance_pct = st.number_input("Tolerance (+/- %)", min_value=0, max_value=10, value=5, step=1, key="q_tol")
+
         unit_price = st.number_input("Unit Price (USD / MT)", min_value=1.0, value=485.00, step=5.0, key="q_price")
-        incoterm_q = st.selectbox("Incoterm", ["CIF Destination Port", "FOB Origin Port", "CFR Port of Discharge"], key="q_inc")
+        incoterm_q = st.selectbox("Incoterm 2020", ["CIF", "FOB", "CFR"], key="q_inc")
+        destination_port = st.text_input("Destination / Loading Port Name", value="Rotterdam Port, Netherlands", key="q_dest_port")
         payment_term = st.selectbox(
-            "Payment Terms",
+            "Payment Instrument",
             [
-                "Irrevocable, Confirmed L/C at Sight (100%)",
-                "DLC MT700 at Sight against Shipping Docs",
-                "100% TT against Copy of B/L & SGS",
-                "25% Advance TT, 75% against B/L Copy"
+                "Irrevocable, Confirmed, Non-Transferable DLC MT700 at Sight (Top 25 World Bank)",
+                "Irrevocable, Revolving L/C at Sight (100%)",
+                "100% MT103 TT against Copy of B/L & SGS",
+                "SBLC MT760 + MT103 Settlement"
             ],
             key="q_pay"
         )
-        validity_days = st.number_input("Offer Validity (Banking Days)", min_value=1, max_value=30, value=5, key="q_val")
+        perf_bond = st.selectbox("Performance Bond (PB)", ["2% Operative Performance Bond by Seller", "Not Applicable (Spot TT)", "1% Performance Bond"], key="q_pb")
+        validity_days = st.number_input("Document Validity (Banking Days)", min_value=1, max_value=30, value=5, key="q_val")
 
-    total_quote_value = quantity_mt * unit_price
+    # ICPO Banking Coordinates & Soft Probe Section
+    bank_name = "Prime World Bank (To Be Specified)"
+    bank_address = "Financial District"
+    bank_swift = "XXXXXXXX"
+    bank_account = "IBAN / Account Number"
+    bank_officer = "Senior Trade Finance Officer"
+    allow_soft_probe = True
+
+    if doc_mode == "Irrevocable Corporate Purchase Order (ICPO)":
+        st.markdown("---")
+        st.subheader("3. Buyer Issuing Bank Coordinates & Soft Probe (ICPO)")
+        b_col1, b_col2 = st.columns(2)
+        with b_col1:
+            bank_name = st.text_input("Issuing Bank Name", value="", placeholder="e.g., ING Bank N.V.", key="icpo_b_name")
+            bank_address = st.text_input("Bank Branch Address", value="", placeholder="Amsterdam, Netherlands", key="icpo_b_addr")
+            bank_swift = st.text_input("Bank SWIFT / BIC Code", value="", placeholder="e.g., INGBNL2A", key="icpo_b_swift")
+        with b_col2:
+            bank_account = st.text_input("Buyer IBAN / Account Number", value="", placeholder="NL00 INGB 0000 0000 00", key="icpo_b_acct")
+            bank_officer = st.text_input("Bank Officer Name & Direct Tel/Email", value="", placeholder="Trade Finance Desk", key="icpo_b_off")
+            allow_soft_probe = st.checkbox("Include Bank-to-Bank Soft Probe Authorization Clause", value=True, key="icpo_probe")
 
     st.markdown("---")
-    st.metric(label="Total Quotation Value (USD)", value=f"${total_quote_value:,.2f}")
+    default_procedures = (
+        "1. Buyer issues official ICPO together with Company Registration Certificate and Signatory Passport Copy (CIS/KYC).\n"
+        "2. Seller issues Draft Sales & Purchase Agreement (SPA) open for mutual amendments within 3 banking days.\n"
+        "3. Buyer signs and returns SPA along with Bank Comfort Letter (BCL) / RWA capability confirmation.\n"
+        "4. Seller issues Proof of Product (POP) and 2% Performance Bond (PB) via bank-to-bank SWIFT.\n"
+        "5. Buyer's bank issues operative DLC (MT700) within 5 banking days; shipment commences per schedule."
+    )
+    procedures_text = st.text_area(
+        "Standard Transaction Procedures (Editable)",
+        value=default_procedures,
+        height=125,
+        key="q_proc"
+    )
 
-    pdf_bytes = build_quotation_pdf(
-        quote_ref=quote_ref,
+    total_quote_value = monthly_mt * contract_months * unit_price
+    m_c1, m_c2 = st.columns(2)
+    m_c1.metric(label="Total Volume (MT)", value=f"{monthly_mt * contract_months:,.0f} MT")
+    m_c2.metric(label="Total Contract Value (USD)", value=f"${total_quote_value:,.2f}")
+
+    pdf_bytes = build_trade_doc_pdf(
+        doc_mode=doc_mode,
+        doc_ref=quote_ref,
         issue_date=today_str,
-        client_name=client_name,
-        client_address=client_address,
+        validity_days=validity_days,
+        buyer_company=client_name,
+        buyer_reg=buyer_reg,
+        buyer_address=client_address,
+        buyer_rep=buyer_rep,
+        buyer_title=buyer_title,
+        buyer_passport=buyer_passport,
+        seller_recipient=seller_recipient,
         commodity=quotation_commodity,
         origin_port=origin_port,
         packing=packing,
-        quantity_mt=quantity_mt,
+        tolerance_pct=tolerance_pct,
+        monthly_mt=monthly_mt,
+        contract_months=contract_months,
         unit_price=unit_price,
         incoterm_q=incoterm_q,
+        destination_port=destination_port,
         payment_term=payment_term,
-        validity_days=validity_days
+        perf_bond=perf_bond,
+        procedures_text=procedures_text,
+        bank_name=bank_name,
+        bank_address=bank_address,
+        bank_swift=bank_swift,
+        bank_account=bank_account,
+        bank_officer=bank_officer,
+        allow_soft_probe=allow_soft_probe
     )
 
-    safe_filename = f"Konnectatrade_Quote_{client_name.replace(' ', '_')}_{quote_ref}.pdf"
+    clean_client_slug = client_name.replace(" ", "_") if client_name.strip() else "Client"
+    safe_filename = f"{prefix_map[doc_mode]}_{clean_client_slug}_{quote_ref}.pdf"
 
     st.download_button(
-        label="📥 Download Official PDF Quotation (.pdf)",
+        label=f"📥 Download {doc_mode} PDF (.pdf)",
         data=pdf_bytes,
         file_name=safe_filename,
         mime="application/pdf",
