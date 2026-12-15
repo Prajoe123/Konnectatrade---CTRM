@@ -281,43 +281,60 @@ def build_quotation_pdf(quote_ref, issue_date, client_name, client_address, comm
 
     return bytes(pdf.output())
 
-# Build Branded NCNDA / IMFPA Legal Agreement PDF
+# Build Upgraded ICC Pub. No. 769 NCNDA / IMFPA PDF with Multi-Group Paymaster Splits, Notary & Bank Endorsement
 def build_agreement_pdf(
     doc_type,
     agreement_ref,
+    transaction_code,
+    spa_ref,
     effective_date,
+    payor_role,
+    party_a_reg,
+    party_a_address,
     party_a_rep,
+    party_a_id,
     party_b_company,
+    party_b_reg,
+    party_b_address,
     party_b_rep,
     party_b_role,
+    party_b_id,
     party_b_country,
     party_b_email,
     commodity_desc,
-    contract_qty_mt,
-    commission_per_mt,
-    paymaster_bank,
+    origin_port_agr,
+    delivery_port_agr,
+    monthly_qty_mt,
+    contract_months_agr,
+    total_qty_mt,
+    gross_price_mt,
+    net_price_mt,
+    total_comm_mt,
+    paymaster_groups,
     governing_law,
-    validity_years
+    validity_years,
+    include_notary,
+    include_bank_endorsement
 ):
     pdf = FPDF(format="A4")
-    pdf.set_margins(18, 16, 18)
-    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.set_margins(15, 14, 15)
+    pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
 
     # Header Banner
     pdf.set_fill_color(24, 58, 55)
-    pdf.rect(18, 16, 174, 22, style="F")
-    pdf.set_xy(23, 20)
+    pdf.rect(15, 14, 180, 20, style="F")
+    pdf.set_xy(20, 17.5)
     pdf.set_font("Helvetica", "B", 15)
     pdf.set_text_color(255, 255, 255)
     pdf.cell(0, 7, "KONNECTATRADE", new_x="LMARGIN", new_y="NEXT")
 
-    pdf.set_x(23)
-    pdf.set_font("Helvetica", size=8.5)
+    pdf.set_x(20)
+    pdf.set_font("Helvetica", size=8.3)
     pdf.set_text_color(220, 230, 228)
-    pdf.cell(0, 5, "International Commodity Trade & Brokerage | Dublin, Ireland | www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 4.8, "International Commodity Trade & Brokerage | Dublin, Ireland | www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
 
-    pdf.ln(10)
+    pdf.ln(8)
 
     # Document Heading
     if doc_type == "NCNDA (Non-Circumvention & Non-Disclosure Agreement)":
@@ -328,111 +345,216 @@ def build_agreement_pdf(
         title_text = "MASTER NCNDA & IRREVOCABLE FEE PROTECTION AGREEMENT (NCNDA / IMFPA)"
 
     pdf.set_text_color(20, 20, 20)
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.multi_cell(0, 6.5, clean_pdf_text(title_text))
+    pdf.set_font("Helvetica", "B", 11.2)
+    pdf.multi_cell(0, 5.8, clean_pdf_text(title_text))
 
-    pdf.set_font("Helvetica", size=9.5)
-    pdf.set_text_color(80, 80, 80)
-    pdf.cell(0, 6, clean_pdf_text(f"Agreement Ref: {agreement_ref}   |   Effective Date: {effective_date}   |   Governing Law: {governing_law}"), new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
+    pdf.set_font("Helvetica", size=8.5)
+    pdf.set_text_color(75, 75, 75)
+    meta_line = f"Agreement Ref: {agreement_ref}  |  Transaction Code: {transaction_code}  |  SPA Ref: {spa_ref or 'To Be Assigned'}  |  Date: {effective_date}"
+    pdf.cell(0, 5.2, clean_pdf_text(meta_line), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2.5)
 
     # Parties Summary Table (Dark Green Background + Crisp White Font)
     header_style = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(24, 58, 55))
     dark_green_white_text = FontFace(color=(255, 255, 255), fill_color=(24, 58, 55))
     pdf.set_draw_color(220, 230, 228)
-    pdf.set_font("Helvetica", size=9.5)
+    pdf.set_font("Helvetica", size=8.5)
+
+    party_a_text = (
+        f"Company: Konnectatrade\n"
+        f"Reg. No.: {party_a_reg or 'Ireland Registered'}\n"
+        f"Address: {party_a_address}\n"
+        f"Signatory: {party_a_rep} (Founder / Managing Director)\n"
+        f"ID / Passport Ref: {party_a_id or 'On File for Bank KYC'}\n"
+        f"Email / Web: info@konnectatrade.com | www.konnectatrade.com"
+    )
+    party_b_text = (
+        f"Company: {party_b_company}\n"
+        f"Reg. No.: {party_b_reg or 'Provided in Corporate CIS'}\n"
+        f"Address: {party_b_address or party_b_country}\n"
+        f"Signatory: {party_b_rep} ({party_b_role})\n"
+        f"ID / Passport Ref: {party_b_id or 'Provided in Corporate CIS'}\n"
+        f"Email: {party_b_email}"
+    )
+
     with pdf.table(
         col_widths=(50, 50),
         text_align=("LEFT", "LEFT"),
         headings_style=header_style,
         borders_layout="ALL",
-        line_height=6.5
+        line_height=5.2
     ) as table:
-        table.row(["PARTY A (INTERMEDIARY / BENEFICIARY)", "PARTY B (COUNTERPARTY / PAYOR / PARTNER)"])
-        table.row([
-            clean_pdf_text(f"Company: Konnectatrade\nRepresentative: {party_a_rep}\nJurisdiction: Dublin, Ireland\nWeb/Email: www.konnectatrade.com | info@konnectatrade.com"),
-            clean_pdf_text(f"Company: {party_b_company}\nRepresentative: {party_b_rep} ({party_b_role})\nJurisdiction: {party_b_country}\nEmail: {party_b_email}")
-        ], style=dark_green_white_text)
+        table.row(["PARTY A (OCCASIONAL INTERMEDIARY / BENEFICIARY)", f"PARTY B ({payor_role.upper()})"])
+        table.row([clean_pdf_text(party_a_text), clean_pdf_text(party_b_text)], style=dark_green_white_text)
 
     pdf.set_draw_color(0, 0, 0)
-    pdf.ln(6)
+    pdf.ln(4.5)
 
-    # Transaction & Fee Terms Box
-    pdf.set_font("Helvetica", "B", 10)
+    # Section 1: Transaction Scope & Commercial Schedule
+    pdf.set_font("Helvetica", "B", 9.5)
     pdf.set_text_color(24, 58, 55)
-    pdf.cell(0, 6, "1. TRANSACTION & COMMERCIAL PARAMETERS", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 5.2, "1. TRANSACTION SCHEDULE & INDEPENDENT INTERMEDIARY ROLE (ICC PUB. NO. 769)", new_x="LMARGIN", new_y="NEXT")
 
-    pdf.set_font("Helvetica", size=9.5)
+    pdf.set_font("Helvetica", size=8.6)
     pdf.set_text_color(35, 35, 35)
-    tx_lines = [
-        f"- Commodity & Specification: {commodity_desc}",
-        f"- Estimated Contract Volume: {contract_qty_mt:,.2f} Metric Tons (MT) (including all rollovers, extensions, and additions)",
+    total_commission_usd = total_qty_mt * total_comm_mt
+    scope_lines = [
+        f"- Commodity & Specification: {commodity_desc}  |  Origin: {origin_port_agr}  |  Delivery: {delivery_port_agr}",
+        f"- Contract Schedule: {monthly_qty_mt:,.2f} MT/month x {contract_months_agr} month(s) = {total_qty_mt:,.2f} Total MT (including all rollovers & extensions)",
     ]
     if "IMFPA" in doc_type:
-        total_fee = contract_qty_mt * commission_per_mt
-        tx_lines.append(f"- Protected Brokerage Commission: USD ${commission_per_mt:,.2f} per Metric Ton (Total Est. Fee: USD ${total_fee:,.2f})")
-        tx_lines.append(f"- Settlement & Paymaster Banking Coordinates: {paymaster_bank}")
-    pdf.multi_cell(0, 5.2, clean_pdf_text("\n".join(tx_lines)))
-    pdf.ln(4)
+        scope_lines.append(f"- Pricing & Fee Structure: Gross USD ${gross_price_mt:,.2f}/MT | Net USD ${net_price_mt:,.2f}/MT | Total Protected Commission: USD ${total_comm_mt:,.2f}/MT (Total Fee: USD ${total_commission_usd:,.2f})")
+    scope_lines.append("- Independent Role: Konnectatrade acts strictly as an occasional, non-exclusive deal-by-deal intermediary aligned with ICC Model Occasional Intermediary Contract (ICC Publication No. 769) principles. Nothing herein creates a permanent commercial agency, partnership, or joint venture.")
+    pdf.multi_cell(0, 4.5, clean_pdf_text("\n".join(scope_lines)))
+    pdf.ln(3)
 
-    # Operative Clauses
+    # Section 2: NCNDA Clauses
+    sec_counter = 2
     if "NCNDA" in doc_type:
-        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_font("Helvetica", "B", 9.5)
         pdf.set_text_color(24, 58, 55)
-        pdf.cell(0, 6, "2. NON-CIRCUMVENTION & NON-DISCLOSURE COVENANTS (ICC 500/600)", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Helvetica", size=9.2)
+        pdf.cell(0, 5.2, f"{sec_counter}. NON-CIRCUMVENTION, NON-DISCLOSURE & REMEDIES", new_x="LMARGIN", new_y="NEXT")
+        sec_counter += 1
+        pdf.set_font("Helvetica", size=8.6)
         pdf.set_text_color(35, 35, 35)
         ncnda_body = (
-            f"a) Non-Circumvention: Each Party irrevocably agrees not to directly or indirectly contact, deal with, transact, or enter into any commercial agreement with any buyer, seller, mill, refinery, mandate, or banking source introduced by the other Party without the prior written consent of the introducing Party for a period of {validity_years} years from the Effective Date.\n"
-            "b) Non-Disclosure: All commercial offers (SCO/FCO), pricing structures, mill allocations, KYC/CIS packages, and transaction documents exchanged between the Parties are strictly confidential and shall not be disclosed to any third party except on a strict need-to-know banking/compliance basis.\n"
-            "c) Rollover Protection: This Agreement applies to the initial transaction and all subsequent renewals, extensions, rollovers, or new contracts between introduced counterparties."
+            f"a) Protected Introductions & Carve-Out: Each Party irrevocably agrees not to directly or indirectly contact, solicit, negotiate with, or enter into any transaction with any buyer, seller, mill, refinery, investor, funding source, or mandate first introduced in writing (including via timestamped email or document) by the other Party for a period of {validity_years} years from the Effective Date. This restriction excludes counterparties with whom the receiving Party proves by written pre-existing records an active direct trading relationship prior to introduction.\n"
+            "b) Strict Confidentiality: All Soft/Full Corporate Offers (SCO/FCO), pricing formulas, mill allocations, KYC/CIS packages, and banking coordinates exchanged between the Parties are strictly confidential and shall not be disclosed to third parties except on a need-to-know bank compliance basis.\n"
+            "c) Affiliates, Subsidiaries & Shell Entities Bound: This Agreement binds each Party's parent companies, subsidiaries, affiliates, stockholders, directors, officers, agents, mandates, and assigns. Transacting through any affiliated or third-party entity to bypass the Introducing Party constitutes an actionable breach.\n"
+            "d) Liquidated Damages for Circumvention: Upon proven circumvention, the breaching Party shall pay the Introducing Party liquidated damages equal to 100% of the full commission/fee that would have been earned on the circumvented transaction and all rollovers thereof, plus all reasonable legal and arbitration recovery costs."
         )
-        pdf.multi_cell(0, 5, clean_pdf_text(ncnda_body))
-        pdf.ln(4)
+        pdf.multi_cell(0, 4.5, clean_pdf_text(ncnda_body))
+        pdf.ln(3)
 
+    # Section 3: IMFPA Clauses + Multi-Group Paymaster Allocation Table
     if "IMFPA" in doc_type:
-        sec_num = "3" if "NCNDA" in doc_type else "2"
-        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_font("Helvetica", "B", 9.5)
         pdf.set_text_color(24, 58, 55)
-        pdf.cell(0, 6, f"{sec_num}. IRREVOCABLE FEE PROTECTION & PAYMENT TERMS", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Helvetica", size=9.2)
+        pdf.cell(0, 5.2, f"{sec_counter}. IRREVOCABLE MASTER FEE PROTECTION & PAYMASTER ALLOCATION", new_x="LMARGIN", new_y="NEXT")
+        sec_counter += 1
+        pdf.set_font("Helvetica", size=8.6)
         pdf.set_text_color(35, 35, 35)
         imfpa_body = (
-            f"a) Irrevocable Undertaking: The Payor irrevocably and unconditionally undertakes to pay Konnectatrade a brokerage commission of USD ${commission_per_mt:,.2f} per Metric Ton delivered and settled under the underlying Sale & Purchase Agreement (SPA).\n"
-            "b) Simultaneous Settlement: Commission payments shall be disbursed automatically and without set-off, deduction, or delay via SWIFT wire transfer (MT103) simultaneously upon settlement of each tranche/shipment Letter of Credit (DLC/SBLC) or TT payment.\n"
-            "c) Binding on Successors & Rollovers: This fee protection is irrevocable, unconditional, and applies equally to all contract extensions, rollovers, and repeat orders between the introduced Buyer and Seller."
+            f"a) Irrevocable Pay Order: The designated Payor ({payor_role}) irrevocably and unconditionally undertakes to pay the Beneficiaries/Paymasters listed below a total commission of USD ${total_comm_mt:,.2f} per Metric Ton delivered and settled under Transaction Code {transaction_code} (SPA Ref: {spa_ref or 'As Issued'}).\n"
+            "b) Simultaneous SWIFT MT103 Settlement: All commission disbursements shall be remitted automatically via SWIFT MT103 wire transfer within five (5) banking days of drawdown/settlement of each tranche Letter of Credit (DLC/SBLC) or TT payment, free of any set-off or deduction. All receiving bank charges are borne by each respective account beneficiary.\n"
+            "c) Rollovers, Divisibility & Compliance Wire Reference: This IMFPA is irrevocable, assignable, and applies automatically to all contract extensions, rollovers, and repeat orders between the introduced Buyer and Seller. Wire instructions shall state: \"Commission settlement under SPA Ref " + (spa_ref or transaction_code) + " - Irrevocable Fee Protection Payment (Clean, cleared funds of non-criminal origin).\""
         )
-        pdf.multi_cell(0, 5, clean_pdf_text(imfpa_body))
-        pdf.ln(4)
+        pdf.multi_cell(0, 4.5, clean_pdf_text(imfpa_body))
+        pdf.ln(3)
 
-    # Governing Law & Arbitration
-    law_num = "4" if doc_type == "Combined NCNDA + IMFPA Master Agreement" else "3"
-    pdf.set_font("Helvetica", "B", 10)
+        # Multi-Group Paymaster Table
+        active_groups = [g for g in paymaster_groups if g["rate_mt"] > 0]
+        if active_groups:
+            body_style = FontFace(color=(20, 20, 20), fill_color=(255, 255, 255))
+            alt_style = FontFace(color=(20, 20, 20), fill_color=(245, 247, 246))
+            pdf.set_font("Helvetica", size=8.2)
+            with pdf.table(
+                col_widths=(26, 26, 14, 16, 18),
+                text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "LEFT"),
+                headings_style=header_style,
+                borders_layout="ALL",
+                line_height=5.0
+            ) as pm_table:
+                pm_table.row(["Side / Group Role", "Beneficiary / Paymaster", "Rate ($/MT)", "Total Est. (USD)", "Bank & SWIFT / Account"])
+                for idx_g, grp in enumerate(active_groups):
+                    grp_total = grp["rate_mt"] * total_qty_mt
+                    bank_summary = f"{grp['bank_name']} | SWIFT: {grp['swift']} | Acct: {grp['account']}"
+                    row_style = alt_style if idx_g % 2 == 1 else body_style
+                    pm_table.row([
+                        clean_pdf_text(grp["role_label"]),
+                        clean_pdf_text(grp["beneficiary"]),
+                        f"${grp['rate_mt']:,.2f}",
+                        f"${grp_total:,.2f}",
+                        clean_pdf_text(bank_summary)
+                    ], style=row_style)
+            pdf.ln(3.5)
+
+    # Section 4: Non-Principal Liability Shield, Authority & Governing Law
+    pdf.set_font("Helvetica", "B", 9.5)
     pdf.set_text_color(24, 58, 55)
-    pdf.cell(0, 6, f"{law_num}. GOVERNING LAW, ARBITRATION & ELECTRONIC EXECUTION", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", size=9.2)
+    pdf.cell(0, 5.2, f"{sec_counter}. LIMITATION OF LIABILITY, AUTHORITY & ARBITRATION", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", size=8.6)
     pdf.set_text_color(35, 35, 35)
     law_body = (
-        f"This Agreement is governed by and construed in accordance with the laws of {governing_law} and International Chamber of Commerce (ICC) rules. Any dispute arising out of this Agreement that cannot be settled amicably shall be finally resolved under ICC Arbitration rules. Signed copies transmitted electronically (PDF/email) shall be deemed valid and binding originals."
+        f"a) Non-Principal Liability Shield: All named Intermediaries, Mandates, and Facilitators (including Konnectatrade and its officers/directors) act strictly as independent intermediaries and bear zero liability under contract, tort, strict liability, or equity for any default, cargo quality dispute, vessel delay, or non-payment by Seller or Buyer, nor for any indirect or consequential loss of profit.\n"
+        f"b) Severability & Electronic Execution: If any provision is held invalid under any law, the remaining provisions remain fully enforceable. Signed copies transmitted electronically (PDF/email) or in counterparts shall be deemed valid and binding originals.\n"
+        f"c) Governing Law & ICC Arbitration: This Agreement is governed by the laws of {governing_law}. Any dispute arising out of or in connection with this Agreement shall be finally settled under the Rules of Arbitration of the International Chamber of Commerce (ICC) by one or more arbitrators appointed in accordance with said Rules."
     )
-    pdf.multi_cell(0, 5, clean_pdf_text(law_body))
-    pdf.ln(8)
+    pdf.multi_cell(0, 4.5, clean_pdf_text(law_body))
+    pdf.ln(4.5)
 
     # Signature Blocks (Dark Green Background + Crisp White Font)
     pdf.set_draw_color(220, 230, 228)
-    pdf.set_font("Helvetica", size=9.5)
+    pdf.set_font("Helvetica", size=8.5)
     with pdf.table(
         col_widths=(50, 50),
         text_align=("LEFT", "LEFT"),
         headings_style=header_style,
         borders_layout="ALL",
-        line_height=6.5
+        line_height=5.2
     ) as sig_table:
-        sig_table.row(["ACCEPTED & SIGNED FOR PARTY A", "ACCEPTED & SIGNED FOR PARTY B"])
+        sig_table.row(["ACCEPTED & SIGNED FOR PARTY A (BENEFICIARY)", f"ACCEPTED & SIGNED FOR PARTY B ({payor_role.upper()})"])
         sig_table.row([
-            clean_pdf_text(f"Entity: Konnectatrade\nName: {party_a_rep}\nTitle: Founder / Managing Director\n\nSignature: ___________________________\nDate: {effective_date}"),
-            clean_pdf_text(f"Entity: {party_b_company}\nName: {party_b_rep}\nTitle: {party_b_role}\n\nSignature: ___________________________\nDate: _______________________________")
+            clean_pdf_text(f"Entity: Konnectatrade ({party_a_reg or 'Ireland'})\nName: {party_a_rep}\nTitle: Founder / Managing Director\n\nSignature & Seal: _______________________\nDate: {effective_date}"),
+            clean_pdf_text(f"Entity: {party_b_company} ({party_b_reg or party_b_country})\nName: {party_b_rep}\nTitle: {party_b_role}\n\nSignature & Seal: _______________________\nDate: ___________________________________")
         ], style=dark_green_white_text)
+
+    # Optional Notary Public & Bank Officer Endorsement Blocks (for IMFPA lodgment)
+    if "IMFPA" in doc_type and (include_notary or include_bank_endorsement):
+        pdf.ln(3.5)
+        if include_notary and include_bank_endorsement:
+            with pdf.table(
+                col_widths=(50, 50),
+                text_align=("LEFT", "LEFT"),
+                headings_style=header_style,
+                borders_layout="ALL",
+                line_height=4.8
+            ) as end_table:
+                end_table.row(["NOTARY PUBLIC ACKNOWLEDGMENT", "PAYOR BANK / PAYMASTER ENDORSEMENT"])
+                end_table.row([
+                    clean_pdf_text(
+                        "On this ____ day of ____________, 20____, before me, the undersigned Notary Public, personally appeared the legal representative of the Payor who executed this IMFPA as their free corporate act and deed.\n"
+                        "Notary Public: __________________________\n"
+                        "Commission Expires: ________  [NOTARY SEAL]"
+                    ),
+                    clean_pdf_text(
+                        f"This Irrevocable Payment Order (Ref: {agreement_ref}) has been lodged with us and will be executed via SWIFT MT103 upon SPA drawdown.\n"
+                        "Bank Officer Name & ID: _____________________\n"
+                        "Bank Name & SWIFT: _______________________\n"
+                        "Signature & Bank Stamp: ________ Date: ______"
+                    )
+                ], style=dark_green_white_text)
+        elif include_notary:
+            with pdf.table(
+                col_widths=(100,),
+                text_align=("LEFT",),
+                headings_style=header_style,
+                borders_layout="ALL",
+                line_height=4.8
+            ) as end_table:
+                end_table.row(["NOTARY PUBLIC ACKNOWLEDGMENT"])
+                end_table.row([
+                    clean_pdf_text(
+                        "On this ____ day of ____________, 20____, before me, the undersigned Notary Public, personally appeared the legal representative of the Payor who executed this IMFPA as their free corporate act and deed.\n"
+                        "Notary Public: ______________________________   Commission Expires: ______________   [NOTARY SEAL]"
+                    )
+                ], style=dark_green_white_text)
+        elif include_bank_endorsement:
+            with pdf.table(
+                col_widths=(100,),
+                text_align=("LEFT",),
+                headings_style=header_style,
+                borders_layout="ALL",
+                line_height=4.8
+            ) as end_table:
+                end_table.row(["PAYOR BANK / PAYMASTER ACKNOWLEDGMENT & ENDORSEMENT"])
+                end_table.row([
+                    clean_pdf_text(
+                        f"This Irrevocable Payment Order (Ref: {agreement_ref} | Transaction Code: {transaction_code}) has been lodged with us and will be executed via SWIFT MT103 upon SPA drawdown.\n"
+                        "Bank Officer Name & Title: __________________________   Officer PIN / ID: __________________\n"
+                        "Bank Name & SWIFT: _______________________________   Signature & Stamp: ________________"
+                    )
+                ], style=dark_green_white_text)
 
     pdf.set_draw_color(0, 0, 0)
     return bytes(pdf.output())
@@ -950,10 +1072,10 @@ with tab5:
         total_cif = base_fob + freight_cost + insurance_cost
         st.metric("Calculated CIF Price", f"${total_cif:,.2f} / MT")
 
-# --- TAB 6: NCNDA / IMFPA PDF AGREEMENT GENERATOR ---
+# --- TAB 6: NCNDA / IMFPA PDF AGREEMENT GENERATOR (MULTI-GROUP PAYMASTER + NOTARY + BANK ENDORSEMENT) ---
 with tab6:
     st.header("NCNDA & IMFPA Legal Agreement PDF Generator")
-    st.write("Generate branded ICC-compliant Non-Circumvention, Non-Disclosure, and Irrevocable Master Fee Protection Agreements.")
+    st.write("Generate ICC Pub. No. 769 aligned agreements with auto-calculated Seller/Buyer Paymaster group splits, Notary Public jurat, and Bank Endorsement blocks.")
 
     crm_opts_a, crm_map_a = get_crm_dropdown_options(st.session_state.crm_df)
     selected_crm_a = st.selectbox(
@@ -986,11 +1108,14 @@ with tab6:
     if "agr_comm" not in st.session_state:
         st.session_state["agr_comm"] = "Refined White Sugar ICUMSA 45"
 
-    default_agr_ref = f"KT-AGR-{datetime.date.today().strftime('%Y%m%d')}-01"
+    today_compact = datetime.date.today().strftime("%Y%m%d")
+    default_agr_ref = f"KT-AGR-{today_compact}-01"
+    default_tx_code = f"KT-TX-{today_compact}-01"
     agr_today = datetime.date.today().strftime("%B %d, %Y")
 
     a_col1, a_col2 = st.columns(2)
     with a_col1:
+        st.subheader("1. Party A (Konnectatrade) & Governing Terms")
         doc_type = st.selectbox(
             "Agreement Type",
             [
@@ -1000,56 +1125,153 @@ with tab6:
             ],
             key="agr_type"
         )
+        payor_role = st.selectbox(
+            "Party B Role / Designated Payor",
+            ["Payor / Buyer", "Payor / Seller (Mill / Exporter)", "Counterparty / Co-Broker Mandate"],
+            key="agr_payor_role"
+        )
         agreement_ref = st.text_input("Agreement Reference No.", value=default_agr_ref, key="agr_ref")
+        transaction_code = st.text_input("Transaction Code", value=default_tx_code, key="agr_tx_code")
+        spa_ref = st.text_input("Underlying SPA / Contract Ref (If Issued)", value="", placeholder="e.g., SPA-BR-2026-004", key="agr_spa_ref")
+        party_a_reg = st.text_input("Konnectatrade Company Reg. No.", value="", placeholder="e.g., CRO Reg. No.", key="agr_reg_a")
+        party_a_address = st.text_input("Konnectatrade Registered Address", value="Dublin, Ireland", key="agr_addr_a")
         party_a_rep = st.text_input("Konnectatrade Authorized Signatory", value="Jose Francis", key="agr_rep_a")
-        governing_law = st.selectbox("Governing Law & Jurisdiction", ["Ireland (Dublin)", "England & Wales (London)", "Switzerland (Zurich - ICC)"], key="agr_law")
+        party_a_id = st.text_input("Party A Signatory Passport / ID Ref (Optional)", value="", key="agr_id_a")
+        governing_law = st.selectbox("Governing Law & Jurisdiction", ["Ireland (Dublin)", "England & Wales (London)", "Switzerland (Zurich)"], key="agr_law")
         validity_years = st.number_input("Non-Circumvention Protection Period (Years)", min_value=1, max_value=10, value=5, key="agr_years")
 
     with a_col2:
+        st.subheader("2. Party B (Counterparty / Payor KYC)")
         party_b_company = st.text_input("Counterparty Company Name *", key="agr_comp_b")
+        party_b_reg = st.text_input("Counterparty Company Reg. No.", value="", placeholder="e.g., KvK / Companies House / CNPJ", key="agr_reg_b")
+        party_b_address = st.text_input("Counterparty Registered Address", value="", placeholder="Street, City, Postal Code, Country", key="agr_addr_b")
         party_b_rep = st.text_input("Counterparty Signatory Name *", key="agr_rep_b")
         party_b_role = st.text_input("Counterparty Signatory Title", key="agr_role_b")
+        party_b_id = st.text_input("Party B Signatory Passport / ID Ref (Optional)", value="", key="agr_id_b")
         party_b_country = st.text_input("Counterparty Country / Jurisdiction", value="Netherlands", key="agr_country_b")
         party_b_email = st.text_input("Counterparty Email Address", key="agr_email_b")
 
     st.markdown("---")
-    t_col1, t_col2, t_col3 = st.columns(3)
-    with t_col1:
+    st.subheader("3. Commodity Schedule & Pricing")
+    s_col1, s_col2, s_col3 = st.columns(3)
+    with s_col1:
         agr_commodity = st.text_input("Covered Commodity", key="agr_comm")
-    with t_col2:
-        agr_qty = st.number_input("Contract Quantity (MT)", min_value=100.0, value=12500.0, step=500.0, key="agr_qty")
-    with t_col3:
-        agr_comm_mt = st.number_input("Protected Commission ($ / MT)", min_value=0.5, value=10.0, step=0.5, key="agr_comm_mt")
+        origin_port_agr = st.text_input("Origin / Loading Port", value="Santos Port, Brazil", key="agr_origin")
+        delivery_port_agr = st.text_input("Delivery Terms / Destination Port", value="CIF Rotterdam / Destination Port", key="agr_deliv")
+    with s_col2:
+        monthly_qty_mt = st.number_input("Monthly Shipment Quantity (MT)", min_value=100.0, value=12500.0, step=500.0, key="agr_m_qty")
+        contract_months_agr = st.number_input("Contract Duration (Months — 1 for Spot)", min_value=1, max_value=60, value=12, step=1, key="agr_months")
+        total_qty_mt = monthly_qty_mt * contract_months_agr
+        st.info(f"**Total Contract Volume:** **{total_qty_mt:,.0f} MT**")
+    with s_col3:
+        net_price_mt = st.number_input("Seller Net Price ($ / MT)", min_value=1.0, value=475.0, step=1.0, key="agr_net_p")
+        total_comm_mt = st.number_input("Total Protected Commission ($ / MT)", min_value=0.5, value=10.0, step=0.5, key="agr_comm_mt")
+        gross_price_mt = net_price_mt + total_comm_mt
+        st.info(f"**Buyer Gross Price:** **${gross_price_mt:,.2f} / MT** (Total Fee: **${total_qty_mt * total_comm_mt:,.2f}**)")
 
-    paymaster_bank = st.text_input(
-        "Paymaster / Beneficiary Bank Coordinates (Shown on IMFPA)",
-        value="To be nominated by Konnectatrade upon SPA execution (SWIFT MT103 Direct Settlement)",
-        key="agr_bank"
-    )
+    # Multi-Group Paymaster Allocation Section (Shown when IMFPA is included)
+    paymaster_groups = []
+    include_notary = True
+    include_bank_endorsement = True
 
+    if "IMFPA" in doc_type:
+        st.markdown("---")
+        st.subheader("4. Multi-Group Paymaster Commission Splits (Auto-Calculated)")
+        st.write("Allocate your per-MT commission across Seller-Side and Buyer-Side Paymaster groups. Set any unused group rate to `0.00` to omit it from the PDF.")
+
+        p_col1, p_col2 = st.columns(2)
+        with p_col1:
+            st.markdown("**Seller-Side Paymaster Group**")
+            s1_ben = st.text_input("Seller-Side Beneficiary / Paymaster Name", value="Konnectatrade (Seller Mandate)", key="pm_s1_ben")
+            s1_rate = st.number_input("Seller-Side Commission ($ / MT)", min_value=0.0, value=5.0, step=0.25, key="pm_s1_rate")
+            s1_bank = st.text_input("Bank Name", value="Nominated EU / Irish Bank", key="pm_s1_bank")
+            s1_swift = st.text_input("SWIFT / BIC Code", value="To Be Nominated", key="pm_s1_swift")
+            s1_acct = st.text_input("IBAN / Account Number", value="To Be Nominated", key="pm_s1_acct")
+
+            st.markdown("---")
+            st.markdown("**Buyer-Side Group 1 (Buyer Mandate / Konnectatrade)**")
+            b1_ben = st.text_input("Buyer Group 1 Beneficiary / Paymaster", value="Konnectatrade", key="pm_b1_ben")
+            b1_rate = st.number_input("Buyer Group 1 Commission ($ / MT)", min_value=0.0, value=5.0, step=0.25, key="pm_b1_rate")
+            b1_bank = st.text_input("Group 1 Bank Name", value="Nominated EU / Irish Bank", key="pm_b1_bank")
+            b1_swift = st.text_input("Group 1 SWIFT / BIC", value="To Be Nominated", key="pm_b1_swift")
+            b1_acct = st.text_input("Group 1 IBAN / Account", value="To Be Nominated", key="pm_b1_acct")
+
+        with p_col2:
+            st.markdown("**Buyer-Side Group 2 (Facilitator — Set $0.00 if None)**")
+            b2_ben = st.text_input("Buyer Group 2 Beneficiary / Paymaster", value="Co-Broker / Facilitator", key="pm_b2_ben")
+            b2_rate = st.number_input("Buyer Group 2 Commission ($ / MT)", min_value=0.0, value=0.0, step=0.25, key="pm_b2_rate")
+            b2_bank = st.text_input("Group 2 Bank Name", value="Nominated Bank", key="pm_b2_bank")
+            b2_swift = st.text_input("Group 2 SWIFT / BIC", value="To Be Nominated", key="pm_b2_swift")
+            b2_acct = st.text_input("Group 2 IBAN / Account", value="To Be Nominated", key="pm_b2_acct")
+
+            st.markdown("---")
+            st.markdown("**Buyer-Side Group 3 (Intermediary — Set $0.00 if None)**")
+            b3_ben = st.text_input("Buyer Group 3 Beneficiary / Paymaster", value="Introducer / Intermediary", key="pm_b3_ben")
+            b3_rate = st.number_input("Buyer Group 3 Commission ($ / MT)", min_value=0.0, value=0.0, step=0.25, key="pm_b3_rate")
+            b3_bank = st.text_input("Group 3 Bank Name", value="Nominated Bank", key="pm_b3_bank")
+            b3_swift = st.text_input("Group 3 SWIFT / BIC", value="To Be Nominated", key="pm_b3_swift")
+            b3_acct = st.text_input("Group 3 IBAN / Account", value="To Be Nominated", key="pm_b3_acct")
+
+        allocated_sum = s1_rate + b1_rate + b2_rate + b3_rate
+        if abs(allocated_sum - total_comm_mt) < 0.001:
+            st.success(f"✅ Paymaster Split Balanced: **${allocated_sum:,.2f} / MT** allocated = **${allocated_sum * total_qty_mt:,.2f}** total across {total_qty_mt:,.0f} MT.")
+        else:
+            st.warning(f"⚠️ Split Check: Your groups total **${allocated_sum:,.2f} / MT**, while Total Protected Commission above is set to **${total_comm_mt:,.2f} / MT**.")
+
+        paymaster_groups = [
+            {"role_label": "Seller Side (Group 1)", "beneficiary": s1_ben, "rate_mt": s1_rate, "bank_name": s1_bank, "swift": s1_swift, "account": s1_acct},
+            {"role_label": "Buyer Side (Group 1 - Mandate)", "beneficiary": b1_ben, "rate_mt": b1_rate, "bank_name": b1_bank, "swift": b1_swift, "account": b1_acct},
+            {"role_label": "Buyer Side (Group 2 - Facilitator)", "beneficiary": b2_ben, "rate_mt": b2_rate, "bank_name": b2_bank, "swift": b2_swift, "account": b2_acct},
+            {"role_label": "Buyer Side (Group 3 - Intermediary)", "beneficiary": b3_ben, "rate_mt": b3_rate, "bank_name": b3_bank, "swift": b3_swift, "account": b3_acct},
+        ]
+
+        e_col1, e_col2 = st.columns(2)
+        with e_col1:
+            include_notary = st.checkbox("Include Notary Public Acknowledgment Block", value=True, key="agr_inc_notary")
+        with e_col2:
+            include_bank_endorsement = st.checkbox("Include Payor Bank / Paymaster Endorsement Block", value=True, key="agr_inc_bank")
+
+    st.markdown("---")
     agr_pdf_bytes = build_agreement_pdf(
         doc_type=doc_type,
         agreement_ref=agreement_ref,
+        transaction_code=transaction_code,
+        spa_ref=spa_ref,
         effective_date=agr_today,
+        payor_role=payor_role,
+        party_a_reg=party_a_reg,
+        party_a_address=party_a_address,
         party_a_rep=party_a_rep,
+        party_a_id=party_a_id,
         party_b_company=party_b_company,
+        party_b_reg=party_b_reg,
+        party_b_address=party_b_address,
         party_b_rep=party_b_rep,
         party_b_role=party_b_role,
+        party_b_id=party_b_id,
         party_b_country=party_b_country,
         party_b_email=party_b_email,
         commodity_desc=agr_commodity,
-        contract_qty_mt=agr_qty,
-        commission_per_mt=agr_comm_mt,
-        paymaster_bank=paymaster_bank,
+        origin_port_agr=origin_port_agr,
+        delivery_port_agr=delivery_port_agr,
+        monthly_qty_mt=monthly_qty_mt,
+        contract_months_agr=contract_months_agr,
+        total_qty_mt=total_qty_mt,
+        gross_price_mt=gross_price_mt,
+        net_price_mt=net_price_mt,
+        total_comm_mt=total_comm_mt,
+        paymaster_groups=paymaster_groups,
         governing_law=governing_law,
-        validity_years=validity_years
+        validity_years=validity_years,
+        include_notary=include_notary,
+        include_bank_endorsement=include_bank_endorsement
     )
 
     clean_party_b = party_b_company.replace(" ", "_") if party_b_company.strip() else "Counterparty"
     agr_filename = f"Konnectatrade_Agreement_{clean_party_b}_{agreement_ref}.pdf"
 
     st.download_button(
-        label="📥 Download Signed-Ready Legal Agreement (.pdf)",
+        label="📥 Download Upgraded ICC Pub. 769 Agreement (.pdf)",
         data=agr_pdf_bytes,
         file_name=agr_filename,
         mime="application/pdf",
