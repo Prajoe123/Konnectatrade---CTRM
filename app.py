@@ -101,8 +101,20 @@ def convert_df_to_excel(df):
         df.to_excel(writer, index=False, sheet_name="LinkedIn_Buyer_Database")
     return output.getvalue()
 
+# Helper to parse YYYY-MM-DD follow-up dates safely
+def parse_followup_date(val):
+    s = str(val).strip()
+    if not s or s.lower() in ["none", "nan", "nat"]:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
 # Google Apps Script Bridge Functions (Token-Authenticated)
-EXPECTED_COLS = ["Name", "Company", "Role", "Category", "Linked Profile", "Status", "Notes"]
+EXPECTED_COLS = ["Name", "Company", "Role", "Category", "Linked Profile", "Status", "Next Follow-Up", "Notes"]
 
 def fetch_contacts_from_webapp(url, token):
     resp = requests.get(url, params={"token": token}, timeout=15)
@@ -158,8 +170,14 @@ if "crm_df" not in st.session_state:
         "Category": "Buyer",
         "Linked Profile": "https://linkedin.com/in/johndoe",
         "Status": "Prospecting",
+        "Next Follow-Up": datetime.date.today().strftime("%Y-%m-%d"),
         "Notes": "Interested in ICUMSA 45 Sugar"
     }])
+else:
+    for col in EXPECTED_COLS:
+        if col not in st.session_state.crm_df.columns:
+            st.session_state.crm_df[col] = ""
+    st.session_state.crm_df = st.session_state.crm_df[EXPECTED_COLS]
 
 def get_crm_dropdown_options(df):
     options = ["— Manual Entry (Do Not Auto-Fill) —"]
@@ -1082,6 +1100,46 @@ with tab4:
             st.session_state.force_reload_crm = True
             st.rerun()
 
+    # --- NEXT FOLLOW-UP DATE TRACKER (DUE TODAY & OVERDUE RADAR) ---
+    today_date = datetime.date.today()
+    due_items = []
+    upcoming_items = []
+
+    for idx_f, row_f in st.session_state.crm_df.iterrows():
+        status_f = str(row_f.get("Status", "")).strip()
+        if status_f == "Contract Signed":
+            continue
+        f_date = parse_followup_date(row_f.get("Next Follow-Up", ""))
+        if f_date is not None:
+            days_diff = (today_date - f_date).days
+            comp_f = str(row_f.get("Company", "")).strip()
+            name_f = str(row_f.get("Name", "")).strip()
+            cat_f = str(row_f.get("Category", "")).strip() or "Contact"
+            notes_f = str(row_f.get("Notes", "")).strip()
+            label_f = f"{comp_f} — {name_f}" if (comp_f and name_f) else (comp_f or name_f or f"Row #{idx_f + 1}")
+            entry = {
+                "Contact": label_f,
+                "Category": cat_f,
+                "Stage": status_f or "Prospecting",
+                "Follow-Up Date": f_date.strftime("%Y-%m-%d"),
+                "Urgency": "🔴 Overdue by " + f"{days_diff}d" if days_diff > 0 else ("🟠 Due Today" if days_diff == 0 else f"🟢 In {-days_diff}d"),
+                "Notes": notes_f
+            }
+            if days_diff >= 0:
+                due_items.append(entry)
+            else:
+                upcoming_items.append(entry)
+
+    st.subheader("⏰ Today's Follow-Up Radar")
+    if due_items:
+        st.warning(f"**Action Needed:** You have **{len(due_items)}** buyer(s) or mill(s) due or overdue for follow-up today ({today_date.strftime('%d %b %Y')}).")
+        with st.expander(f"📋 View {len(due_items)} Due / Overdue Follow-Up(s)", expanded=True):
+            st.dataframe(pd.DataFrame(due_items), use_container_width=True, hide_index=True)
+    else:
+        st.info(f"✅ No overdue or due follow-ups for today ({today_date.strftime('%d %b %Y')}). Upcoming scheduled follow-ups: **{len(upcoming_items)}**.")
+
+    st.markdown("---")
+
     # Visual Deal Pipeline Summary
     st.subheader("📈 Deal Pipeline Summary")
     pipeline_stages = [
@@ -1112,7 +1170,7 @@ with tab4:
 
     st.markdown("---")
 
-    # Two-Column Quick Actions: Add New Contact + Two-Click Status & Timestamped Note Updater
+    # Two-Column Quick Actions: Add New Contact + Two-Click Status, Follow-Up & Note Updater
     act_col1, act_col2 = st.columns(2)
 
     with act_col1:
@@ -1123,10 +1181,12 @@ with tab4:
                     new_name = st.text_input("Contact Name *")
                     new_company = st.text_input("Company Name *")
                     new_role = st.text_input("Job Title / Role", placeholder="e.g., Procurement Manager")
+                    schedule_new_fu = st.checkbox("Schedule Next Follow-Up Date", value=True)
                 with f_col2:
                     new_category = st.selectbox("Category", ["Buyer", "Supplier / Mill", "Mandate / Broker", "Logistics / Freight"])
                     new_linkedin = st.text_input("LinkedIn Profile URL or Email", placeholder="https://linkedin.com/in/...")
                     new_status = st.selectbox("Deal Status", pipeline_stages)
+                    new_followup_date = st.date_input("Next Follow-Up Date", value=today_date + datetime.timedelta(days=3))
                 new_notes = st.text_input("Notes & Commodity Interest", placeholder="e.g., Interested in 12,500 MT ICUMSA 45 Sugar CIF Rotterdam")
 
                 submitted = st.form_submit_button("Save Contact to Google Sheet", type="primary")
@@ -1134,6 +1194,7 @@ with tab4:
                     if new_company.strip() == "" and new_name.strip() == "":
                         st.warning("Please enter at least a Contact Name or Company Name.")
                     else:
+                        fu_str = new_followup_date.strftime("%Y-%m-%d") if schedule_new_fu else ""
                         new_record = {
                             "Name": new_name.strip(),
                             "Company": new_company.strip(),
@@ -1141,6 +1202,7 @@ with tab4:
                             "Category": new_category,
                             "Linked Profile": new_linkedin.strip(),
                             "Status": new_status,
+                            "Next Follow-Up": fu_str,
                             "Notes": new_notes.strip()
                         }
                         new_row_df = pd.DataFrame([new_record])
@@ -1161,7 +1223,7 @@ with tab4:
                             st.success(f"Added **{new_name or new_company}** locally (add GSHEET_WEBAPP_URL in Secrets to auto-save).")
 
     with act_col2:
-        with st.expander("⚡ Quick Deal Status & Timestamped Note Updater", expanded=True):
+        with st.expander("⚡ Quick Deal Status, Follow-Up & Note Updater", expanded=True):
             if len(st.session_state.crm_df) == 0:
                 st.info("No contacts in your CRM yet. Add one on the left to get started.")
             else:
@@ -1181,6 +1243,7 @@ with tab4:
                 )
                 current_status_val = str(st.session_state.crm_df.at[selected_idx, "Status"]).strip()
                 current_notes_val = str(st.session_state.crm_df.at[selected_idx, "Notes"]).strip()
+                current_fu_parsed = parse_followup_date(st.session_state.crm_df.at[selected_idx, "Next Follow-Up"])
                 default_stage_idx = pipeline_stages.index(current_status_val) if current_status_val in pipeline_stages else 0
 
                 if current_notes_val:
@@ -1193,15 +1256,32 @@ with tab4:
                     key="quick_status_target_stage"
                 )
 
-                today_short = datetime.date.today().strftime("%d %b %Y")
+                fu_u_col1, fu_u_col2 = st.columns([1, 1])
+                with fu_u_col1:
+                    keep_or_set_fu = st.checkbox(
+                        "Set / Update Follow-Up Date",
+                        value=True,
+                        key="quick_fu_enabled"
+                    )
+                with fu_u_col2:
+                    default_fu_val = current_fu_parsed if (current_fu_parsed and current_fu_parsed >= today_date) else (today_date + datetime.timedelta(days=3))
+                    target_fu_date = st.date_input(
+                        "Next Follow-Up Date",
+                        value=default_fu_val,
+                        disabled=not keep_or_set_fu,
+                        key="quick_fu_date_picker"
+                    )
+
+                today_short = today_date.strftime("%d %b %Y")
                 quick_note_input = st.text_input(
                     f"3. Append Timestamped Note (Optional — auto-prefixed with [{today_short}])",
-                    placeholder="e.g., Sent NCNDA or Issued FCO at $485/MT",
+                    placeholder="e.g., Sent NCNDA or Chased Brazilian mill for SCO",
                     key="quick_status_note_input"
                 )
 
-                if st.button("Update Status & Log Note", type="primary", use_container_width=True, key="btn_quick_update_status"):
+                if st.button("Update Status, Follow-Up & Log Note", type="primary", use_container_width=True, key="btn_quick_update_status"):
                     st.session_state.crm_df.at[selected_idx, "Status"] = target_new_status
+                    st.session_state.crm_df.at[selected_idx, "Next Follow-Up"] = target_fu_date.strftime("%Y-%m-%d") if keep_or_set_fu else ""
                     clean_new_note = quick_note_input.strip()
                     if clean_new_note:
                         stamped_entry = f"[{today_short}] {clean_new_note}"
@@ -1226,7 +1306,7 @@ with tab4:
     st.markdown("---")
 
     # Live Search & Filter Controls
-    s_col1, s_col2, s_col3 = st.columns([2, 1, 1])
+    s_col1, s_col2, s_col3, s_col4 = st.columns([2, 1, 1, 1])
     with s_col1:
         search_term = st.text_input("🔍 Search Contacts", placeholder="Search name, company, commodity in notes...", key="crm_search")
     with s_col2:
@@ -1239,6 +1319,10 @@ with tab4:
             [str(x) for x in st.session_state.crm_df["Status"].dropna().unique() if str(x).strip() != ""]
         )
         filter_status = st.selectbox("Filter by Status", statuses_list, key="crm_filter_status")
+    with s_col4:
+        st.write("")
+        st.write("")
+        only_due_filter = st.checkbox("⏰ Due / Overdue Only", value=False, key="crm_filter_due_only")
 
     # Apply Filters
     filtered_df = st.session_state.crm_df.copy()
@@ -1253,20 +1337,32 @@ with tab4:
     if filter_status != "All Statuses":
         filtered_df = filtered_df[filtered_df["Status"].astype(str) == filter_status]
 
+    if only_due_filter:
+        due_mask = filtered_df.apply(
+            lambda r: (
+                str(r.get("Status", "")).strip() != "Contract Signed"
+                and (parse_followup_date(r.get("Next Follow-Up", "")) is not None)
+                and (parse_followup_date(r.get("Next Follow-Up", "")) <= today_date)
+            ),
+            axis=1
+        )
+        filtered_df = filtered_df[due_mask]
+
     # Metrics Bar
-    m1, m2, m3 = st.columns(3)
+    m1, m2, m3, m4 = st.columns(4)
     m1.metric("Showing Contacts", f"{len(filtered_df)} of {len(st.session_state.crm_df)}")
     m2.metric("Buyers", int((st.session_state.crm_df["Category"].astype(str) == "Buyer").sum()))
     m3.metric("Suppliers / Mills", int((st.session_state.crm_df["Category"].astype(str).str.contains("Supplier", case=False, na=False)).sum()))
+    m4.metric("Due / Overdue Today", len(due_items))
 
     # Editable Table
-    is_filtered = bool(search_term.strip()) or (filter_category != "All Categories") or (filter_status != "All Statuses")
+    is_filtered = bool(search_term.strip()) or (filter_category != "All Categories") or (filter_status != "All Statuses") or only_due_filter
 
     if is_filtered:
         st.caption("Showing filtered results (clear search/filters to edit cells directly in the Google Sheet table).")
         st.dataframe(filtered_df, use_container_width=True, hide_index=True)
     else:
-        st.caption("Edit any cell below or delete rows, then click 'Sync Table Edits to Google Sheet' to save changes.")
+        st.caption("Edit any cell below (use YYYY-MM-DD for Next Follow-Up) or delete rows, then click 'Sync Table Edits to Google Sheet' to save changes.")
         edited_df = st.data_editor(
             st.session_state.crm_df,
             num_rows="dynamic",
