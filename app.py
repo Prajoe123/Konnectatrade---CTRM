@@ -334,7 +334,7 @@ def build_trade_doc_pdf(
 
     pdf.ln(3.5)
 
-    # Buyer Banking Coordinates & Soft Probe (Shown on ICPO and optionally LOI)
+    # Buyer Banking Coordinates & Soft Probe (Shown on ICPO)
     if doc_mode == "Irrevocable Corporate Purchase Order (ICPO)":
         pdf.set_font("Helvetica", "B", 9.3)
         pdf.set_text_color(24, 58, 55)
@@ -1081,6 +1081,36 @@ with tab4:
         if st.button("🔄 Refresh from Google Sheet", key="btn_refresh_gsheet"):
             st.session_state.force_reload_crm = True
             st.rerun()
+
+    # Visual Deal Pipeline Summary
+    st.subheader("📈 Deal Pipeline Summary")
+    pipeline_stages = [
+        "Prospecting",
+        "KYC / NCNDA Sent",
+        "FCO / Quote Issued",
+        "Active Negotiation",
+        "Contract Signed",
+        "Verified Supplier"
+    ]
+    status_series = st.session_state.crm_df["Status"].astype(str).str.strip()
+    stage_counts = {stage: int((status_series == stage).sum()) for stage in pipeline_stages}
+
+    # Include any custom statuses if entered manually in Google Sheets
+    extra_statuses = [s for s in status_series.unique() if s and s not in pipeline_stages]
+    for extra_s in extra_statuses:
+        stage_counts[extra_s] = int((status_series == extra_s).sum())
+
+    p_cols = st.columns(len(pipeline_stages))
+    for idx_s, stage_name in enumerate(pipeline_stages):
+        p_cols[idx_s].metric(label=stage_name, value=stage_counts[stage_name])
+
+    pipeline_chart_df = pd.DataFrame({
+        "Deal Stage": list(stage_counts.keys()),
+        "Contacts": list(stage_counts.values())
+    }).set_index("Deal Stage")
+    st.bar_chart(pipeline_chart_df, height=220, use_container_width=True)
+
+    st.markdown("---")
 
     # Add New Contact Form (Auto-Saves to Google Sheet)
     with st.expander("➕ Add New Buyer or Supplier (Auto-Saves to Google Sheet)", expanded=False):
