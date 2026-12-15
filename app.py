@@ -147,7 +147,7 @@ def sync_all_contacts_to_webapp(url, token, df):
     if isinstance(res_json, dict) and res_json.get("error"):
         raise Exception(f"Apps Script rejected sync: {res_json['error']}")
 
-# Preload Google Sheet CRM so Tab 3, Tab 4, and Tab 6 all share live contacts
+# Preload Google Sheet CRM so Tab 2, Tab 3, Tab 4, and Tab 6 all share live contacts
 webapp_url = st.secrets.get("GSHEET_WEBAPP_URL", "").strip()
 webapp_token = st.secrets.get("GSHEET_SECRET_TOKEN", "").strip()
 gsheets_connected = False
@@ -179,21 +179,51 @@ else:
             st.session_state.crm_df[col] = ""
     st.session_state.crm_df = st.session_state.crm_df[EXPECTED_COLS]
 
-def get_crm_dropdown_options(df):
-    options = ["— Manual Entry (Do Not Auto-Fill) —"]
-    mapping = {}
+def get_crm_dropdown_options(df, prioritize_due=False):
+    today_d = datetime.date.today()
+    due_entries = []
+    other_entries = []
+
     for idx, row in df.iterrows():
         comp = str(row.get("Company", "")).strip()
         name = str(row.get("Name", "")).strip()
         cat = str(row.get("Category", "")).strip()
+        stat = str(row.get("Status", "")).strip()
         if not comp and not name:
             continue
+
         display_main = f"{comp} — {name}" if (comp and name) else (comp or name)
-        label = f"{display_main} [{cat}]" if cat else display_main
-        if label in mapping:
-            label = f"{label} (#{idx + 1})"
-        options.append(label)
-        mapping[label] = row.to_dict()
+        badge = ""
+        is_due = False
+
+        if prioritize_due and stat != "Contract Signed":
+            f_dt = parse_followup_date(row.get("Next Follow-Up", ""))
+            if f_dt is not None:
+                diff = (today_d - f_dt).days
+                if diff > 0:
+                    badge = f"🔴 Overdue {diff}d | "
+                    is_due = True
+                elif diff == 0:
+                    badge = "🟠 Due Today | "
+                    is_due = True
+
+        label = f"{badge}{display_main} [{cat}]" if cat else f"{badge}{display_main}"
+        rec_dict = row.to_dict()
+        rec_dict["_df_idx"] = idx
+
+        if is_due:
+            due_entries.append((label, rec_dict))
+        else:
+            other_entries.append((label, rec_dict))
+
+    ordered = (due_entries + other_entries) if prioritize_due else other_entries
+    options = ["— Manual Entry (Do Not Auto-Fill) —"]
+    mapping = {}
+    for idx_o, (lbl, r_dict) in enumerate(ordered):
+        final_lbl = lbl if lbl not in mapping else f"{lbl} (#{idx_o + 1})"
+        options.append(final_lbl)
+        mapping[final_lbl] = r_dict
+
     return options, mapping
 
 # Build 3-in-1 Trade Document PDF (FCO / SCO, LOI, or ICPO)
@@ -864,39 +894,114 @@ with tab1:
             except Exception as e:
                 st.error(f"Connection failed: {e}")
 
-# --- TAB 2: BUYER OUTREACH & MESSAGING ---
+# --- TAB 2: BUYER OUTREACH & CRM FOLLOW-UP MESSAGING ---
 with tab2:
-    st.header("AI Buyer Outreach & Prospecting Messages")
-    st.write("Generate tailored B2B outreach messages for global procurement managers and sourcing decision-makers.")
+    st.header("AI Buyer Outreach & Follow-Up Messaging")
+    st.write("Pick a due buyer or mill from your **Google Sheet CRM** to auto-draft a tailored follow-up, or compose cold B2B outreach.")
+
+    crm_opts_m, crm_map_m = get_crm_dropdown_options(st.session_state.crm_df, prioritize_due=True)
+    selected_crm_m = st.selectbox(
+        "📇 Select Contact from Google Sheet CRM (Due / Overdue Contacts Listed First)",
+        crm_opts_m,
+        key="msg_crm_picker"
+    )
+
+    selected_contact_rec = crm_map_m.get(selected_crm_m)
+
+    # Auto-sync channel & commodity when switching contacts in the picker
+    if selected_crm_m != st.session_state.get("last_msg_crm_picker"):
+        st.session_state.last_msg_crm_picker = selected_crm_m
+        if selected_contact_rec:
+            rec_notes = str(selected_contact_rec.get("Notes", "")).strip()
+            rec_stage = str(selected_contact_rec.get("Status", "")).strip()
+            if rec_notes:
+                st.session_state["msg_comm"] = rec_notes
+            if rec_stage and rec_stage != "Prospecting":
+                st.session_state["out_chan"] = "Follow-up Message"
+
+    if selected_contact_rec:
+        c_name_disp = selected_contact_rec.get("Name") or "Contact"
+        c_comp_disp = selected_contact_rec.get("Company") or "Company"
+        c_role_disp = selected_contact_rec.get("Role") or "Decision Maker"
+        c_cat_disp = selected_contact_rec.get("Category") or "Buyer"
+        c_stage_disp = selected_contact_rec.get("Status") or "Prospecting"
+        c_fu_disp = selected_contact_rec.get("Next Follow-Up") or "Not Set"
+        c_notes_disp = selected_contact_rec.get("Notes") or "No prior notes"
+        st.info(
+            f"**CRM Context Loaded:** **{c_name_disp}** ({c_role_disp} at **{c_comp_disp}**) | "
+            f"**Category:** {c_cat_disp} | **Stage:** `{c_stage_disp}` | **Follow-Up Due:** `{c_fu_disp}`\n\n"
+            f"**History & Notes:** {c_notes_disp}"
+        )
+
+    if "msg_comm" not in st.session_state:
+        st.session_state["msg_comm"] = "ICUMSA 45 Sugar / Basmati Rice"
+    if "out_chan" not in st.session_state:
+        st.session_state["out_chan"] = "LinkedIn Connection Request / InMail"
 
     m_col1, m_col2 = st.columns(2)
     with m_col1:
         buyer_persona = st.selectbox(
-            "Target Buyer Persona",
-            ["Global Food Importer", "Supermarket Chain Sourcing Director", "Wholesale Grain/Sugar Distributor", "Food Processing Plant Manager"],
+            "Target Counterparty Persona",
+            [
+                "Global Food Importer",
+                "Supermarket Chain Sourcing Director",
+                "Wholesale Grain/Sugar Distributor",
+                "Food Processing Plant Manager",
+                "Brazilian Sugar Mill / Export Desk"
+            ],
             key="buyer_pers"
         )
-        target_commodity_msg = st.text_input("Promoted Commodity", value="ICUMSA 45 Sugar / Basmati Rice", key="msg_comm")
+        target_commodity_msg = st.text_input("Commodity & Deal Context", key="msg_comm")
     with m_col2:
-        outreach_channel = st.selectbox("Outreach Channel", ["LinkedIn Connection Request / InMail", "Cold Email Proposal", "Follow-up Message"], key="out_chan")
+        outreach_channel = st.selectbox(
+            "Outreach Channel",
+            ["Follow-up Message", "LinkedIn Connection Request / InMail", "Cold Email Proposal"],
+            key="out_chan"
+        )
         tone = st.selectbox("Tone", ["Professional & Formal", "Direct & Commercial", "Consultative & Value-Driven"], key="out_tone")
 
-    if st.button("Generate Outreach Message", key="btn_outreach"):
+    extra_msg_goal = st.text_input(
+        "Specific Call-to-Action or Next Step (Optional)",
+        placeholder="e.g., Confirm receipt of NCNDA and request CIS/KYC to issue FCO, or ask for latest FOB Santos pricing",
+        key="msg_extra_goal"
+    )
+
+    if st.button("Generate Outreach / Follow-Up Message", type="primary", key="btn_outreach"):
         with st.spinner("Drafting high-conversion trade message..."):
             try:
-                msg_prompt = f"""
-                Draft a professional B2B commodity trading outreach message for Konnectatrade (konnectatrade.com).
+                if selected_contact_rec:
+                    crm_context_block = f"""
+- Recipient Name: {selected_contact_rec.get('Name') or 'Sir/Madam'}
+- Recipient Company: {selected_contact_rec.get('Company') or 'N/A'}
+- Recipient Job Title: {selected_contact_rec.get('Role') or buyer_persona}
+- Counterparty Type: {selected_contact_rec.get('Category') or 'Buyer'}
+- Current Pipeline Stage: {selected_contact_rec.get('Status') or 'Prospecting'}
+- Prior Interaction Notes & Commodity Interest: {selected_contact_rec.get('Notes') or target_commodity_msg}
+"""
+                else:
+                    crm_context_block = f"""
 - Target Persona: {buyer_persona}
 - Promoted Commodity: {target_commodity_msg}
-- Channel: {outreach_channel}
+"""
+
+                msg_prompt = f"""
+                Draft a professional B2B commodity trading message from Jose Francis at Konnectatrade (Dublin, Ireland | www.konnectatrade.com).
+{crm_context_block}- Channel: {outreach_channel}
 - Tone: {tone}
-- Business: Connecting verified global suppliers with buyers under secure terms (LC at sight, FOB/CIF).
-                Keep it engaging, concise, and structured with a clear call to action.
+- Specific Goal / Next Step: {extra_msg_goal if extra_msg_goal.strip() else 'Advance the deal to the next formal step (NCNDA/CIS, SCO/FCO, or LOI/ICPO) under secure bank-to-bank terms (DLC MT700 / L/C at sight, FOB/CIF).'}
+
+                Requirements:
+                - Address the recipient naturally by name and company if provided above.
+                - Reference their current deal stage and prior notes smoothly so it reads like a genuine, well-informed follow-up rather than a generic template.
+                - Keep it crisp, authoritative, and structured with a clear, low-friction call to action.
                 """
                 response = call_ai_with_failover(msg_prompt)
                 st.success("Outreach message generated!")
                 st.markdown("---")
                 st.markdown(response.text)
+
+                if selected_contact_rec:
+                    st.caption("💡 Tip: Once sent, open **Tab 4 (Contact CRM)** to log a timestamped note (e.g., `Sent LinkedIn follow-up`) and push their **Next Follow-Up** date forward.")
             except Exception as e:
                 st.error(f"Failed to generate message: {e}")
 
