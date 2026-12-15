@@ -1112,54 +1112,101 @@ with tab4:
 
     st.markdown("---")
 
-    # Add New Contact Form (Auto-Saves to Google Sheet)
-    with st.expander("➕ Add New Buyer or Supplier (Auto-Saves to Google Sheet)", expanded=False):
-        with st.form("add_contact_form", clear_on_submit=True):
-            f_col1, f_col2, f_col3 = st.columns(3)
-            with f_col1:
-                new_name = st.text_input("Contact Name *")
-                new_company = st.text_input("Company Name *")
-            with f_col2:
-                new_role = st.text_input("Job Title / Role", placeholder="e.g., Procurement Manager")
-                new_category = st.selectbox("Category", ["Buyer", "Supplier / Mill", "Mandate / Broker", "Logistics / Freight"])
-            with f_col3:
-                new_linkedin = st.text_input("LinkedIn Profile URL or Email", placeholder="https://linkedin.com/in/...")
-                new_status = st.selectbox(
-                    "Deal Status",
-                    ["Prospecting", "KYC / NCNDA Sent", "FCO / Quote Issued", "Active Negotiation", "Contract Signed", "Verified Supplier"]
-                )
-            new_notes = st.text_input("Notes & Commodity Interest", placeholder="e.g., Interested in 12,500 MT ICUMSA 45 Sugar CIF Rotterdam")
+    # Two-Column Quick Actions: Add New Contact + Two-Click Status Updater
+    act_col1, act_col2 = st.columns(2)
 
-            submitted = st.form_submit_button("Save Contact to Google Sheet", type="primary")
-            if submitted:
-                if new_company.strip() == "" and new_name.strip() == "":
-                    st.warning("Please enter at least a Contact Name or Company Name.")
-                else:
-                    new_record = {
-                        "Name": new_name.strip(),
-                        "Company": new_company.strip(),
-                        "Role": new_role.strip(),
-                        "Category": new_category,
-                        "Linked Profile": new_linkedin.strip(),
-                        "Status": new_status,
-                        "Notes": new_notes.strip()
-                    }
-                    new_row_df = pd.DataFrame([new_record])
-                    st.session_state.crm_df = pd.concat([st.session_state.crm_df, new_row_df], ignore_index=True)
+    with act_col1:
+        with st.expander("➕ Add New Buyer or Supplier (Auto-Saves to Google Sheet)", expanded=False):
+            with st.form("add_contact_form", clear_on_submit=True):
+                f_col1, f_col2 = st.columns(2)
+                with f_col1:
+                    new_name = st.text_input("Contact Name *")
+                    new_company = st.text_input("Company Name *")
+                    new_role = st.text_input("Job Title / Role", placeholder="e.g., Procurement Manager")
+                with f_col2:
+                    new_category = st.selectbox("Category", ["Buyer", "Supplier / Mill", "Mandate / Broker", "Logistics / Freight"])
+                    new_linkedin = st.text_input("LinkedIn Profile URL or Email", placeholder="https://linkedin.com/in/...")
+                    new_status = st.selectbox("Deal Status", pipeline_stages)
+                new_notes = st.text_input("Notes & Commodity Interest", placeholder="e.g., Interested in 12,500 MT ICUMSA 45 Sugar CIF Rotterdam")
 
-                    if gsheets_connected and webapp_url:
-                        try:
-                            if len(st.session_state.crm_df) == 1:
-                                sync_all_contacts_to_webapp(webapp_url, webapp_token, st.session_state.crm_df)
-                            else:
-                                add_contact_to_webapp(webapp_url, webapp_token, [new_record[c] for c in EXPECTED_COLS])
-                            st.success(f"Saved **{new_name or new_company}** directly to your Google Sheet!")
-                            st.session_state.force_reload_crm = True
-                            st.rerun()
-                        except Exception as save_err:
-                            st.error(f"Could not write to Google Sheet: {save_err}")
+                submitted = st.form_submit_button("Save Contact to Google Sheet", type="primary")
+                if submitted:
+                    if new_company.strip() == "" and new_name.strip() == "":
+                        st.warning("Please enter at least a Contact Name or Company Name.")
                     else:
-                        st.success(f"Added **{new_name or new_company}** locally (add GSHEET_WEBAPP_URL in Secrets to auto-save).")
+                        new_record = {
+                            "Name": new_name.strip(),
+                            "Company": new_company.strip(),
+                            "Role": new_role.strip(),
+                            "Category": new_category,
+                            "Linked Profile": new_linkedin.strip(),
+                            "Status": new_status,
+                            "Notes": new_notes.strip()
+                        }
+                        new_row_df = pd.DataFrame([new_record])
+                        st.session_state.crm_df = pd.concat([st.session_state.crm_df, new_row_df], ignore_index=True)
+
+                        if gsheets_connected and webapp_url:
+                            try:
+                                if len(st.session_state.crm_df) == 1:
+                                    sync_all_contacts_to_webapp(webapp_url, webapp_token, st.session_state.crm_df)
+                                else:
+                                    add_contact_to_webapp(webapp_url, webapp_token, [new_record[c] for c in EXPECTED_COLS])
+                                st.success(f"Saved **{new_name or new_company}** directly to your Google Sheet!")
+                                st.session_state.force_reload_crm = True
+                                st.rerun()
+                            except Exception as save_err:
+                                st.error(f"Could not write to Google Sheet: {save_err}")
+                        else:
+                            st.success(f"Added **{new_name or new_company}** locally (add GSHEET_WEBAPP_URL in Secrets to auto-save).")
+
+    with act_col2:
+        with st.expander("⚡ Quick Single-Contact Deal Status Updater (2-Click Move)", expanded=True):
+            if len(st.session_state.crm_df) == 0:
+                st.info("No contacts in your CRM yet. Add one on the left to get started.")
+            else:
+                contact_labels = []
+                for idx_c, r_c in st.session_state.crm_df.iterrows():
+                    c_comp = str(r_c.get("Company", "")).strip()
+                    c_name = str(r_c.get("Name", "")).strip()
+                    c_stat = str(r_c.get("Status", "")).strip() or "Prospecting"
+                    title_part = f"{c_comp} — {c_name}" if (c_comp and c_name) else (c_comp or c_name or f"Row #{idx_c + 1}")
+                    contact_labels.append(f"#{idx_c + 1}: {title_part} ({c_stat})")
+
+                selected_idx = st.selectbox(
+                    "1. Select Contact",
+                    options=list(range(len(contact_labels))),
+                    format_func=lambda i: contact_labels[i],
+                    key="quick_status_contact_idx"
+                )
+                current_status_val = str(st.session_state.crm_df.at[selected_idx, "Status"]).strip()
+                default_stage_idx = pipeline_stages.index(current_status_val) if current_status_val in pipeline_stages else 0
+
+                q_u_col1, q_u_col2 = st.columns([2, 1])
+                with q_u_col1:
+                    target_new_status = st.selectbox(
+                        "2. Move to New Deal Stage",
+                        options=pipeline_stages,
+                        index=default_stage_idx,
+                        key="quick_status_target_stage"
+                    )
+                with q_u_col2:
+                    st.write("")
+                    st.write("")
+                    if st.button("Update Status", type="primary", use_container_width=True, key="btn_quick_update_status"):
+                        st.session_state.crm_df.at[selected_idx, "Status"] = target_new_status
+                        updated_label = contact_labels[selected_idx].split(" (")[0]
+                        if gsheets_connected and webapp_url:
+                            try:
+                                sync_all_contacts_to_webapp(webapp_url, webapp_token, st.session_state.crm_df)
+                                st.success(f"Moved **{updated_label}** → **{target_new_status}** in Google Sheet!")
+                                st.session_state.force_reload_crm = True
+                                st.rerun()
+                            except Exception as upd_err:
+                                st.error(f"Failed to update Google Sheet: {upd_err}")
+                        else:
+                            st.success(f"Updated **{updated_label}** → **{target_new_status}** locally.")
+                            st.rerun()
 
     st.markdown("---")
 
