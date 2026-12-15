@@ -1112,7 +1112,7 @@ with tab4:
 
     st.markdown("---")
 
-    # Two-Column Quick Actions: Add New Contact + Two-Click Status Updater
+    # Two-Column Quick Actions: Add New Contact + Two-Click Status & Timestamped Note Updater
     act_col1, act_col2 = st.columns(2)
 
     with act_col1:
@@ -1161,7 +1161,7 @@ with tab4:
                             st.success(f"Added **{new_name or new_company}** locally (add GSHEET_WEBAPP_URL in Secrets to auto-save).")
 
     with act_col2:
-        with st.expander("⚡ Quick Single-Contact Deal Status Updater (2-Click Move)", expanded=True):
+        with st.expander("⚡ Quick Deal Status & Timestamped Note Updater", expanded=True):
             if len(st.session_state.crm_df) == 0:
                 st.info("No contacts in your CRM yet. Add one on the left to get started.")
             else:
@@ -1180,33 +1180,48 @@ with tab4:
                     key="quick_status_contact_idx"
                 )
                 current_status_val = str(st.session_state.crm_df.at[selected_idx, "Status"]).strip()
+                current_notes_val = str(st.session_state.crm_df.at[selected_idx, "Notes"]).strip()
                 default_stage_idx = pipeline_stages.index(current_status_val) if current_status_val in pipeline_stages else 0
 
-                q_u_col1, q_u_col2 = st.columns([2, 1])
-                with q_u_col1:
-                    target_new_status = st.selectbox(
-                        "2. Move to New Deal Stage",
-                        options=pipeline_stages,
-                        index=default_stage_idx,
-                        key="quick_status_target_stage"
-                    )
-                with q_u_col2:
-                    st.write("")
-                    st.write("")
-                    if st.button("Update Status", type="primary", use_container_width=True, key="btn_quick_update_status"):
-                        st.session_state.crm_df.at[selected_idx, "Status"] = target_new_status
-                        updated_label = contact_labels[selected_idx].split(" (")[0]
-                        if gsheets_connected and webapp_url:
-                            try:
-                                sync_all_contacts_to_webapp(webapp_url, webapp_token, st.session_state.crm_df)
-                                st.success(f"Moved **{updated_label}** → **{target_new_status}** in Google Sheet!")
-                                st.session_state.force_reload_crm = True
-                                st.rerun()
-                            except Exception as upd_err:
-                                st.error(f"Failed to update Google Sheet: {upd_err}")
+                if current_notes_val:
+                    st.caption(f"Current Notes: {current_notes_val}")
+
+                target_new_status = st.selectbox(
+                    "2. Move to New Deal Stage",
+                    options=pipeline_stages,
+                    index=default_stage_idx,
+                    key="quick_status_target_stage"
+                )
+
+                today_short = datetime.date.today().strftime("%d %b %Y")
+                quick_note_input = st.text_input(
+                    f"3. Append Timestamped Note (Optional — auto-prefixed with [{today_short}])",
+                    placeholder="e.g., Sent NCNDA or Issued FCO at $485/MT",
+                    key="quick_status_note_input"
+                )
+
+                if st.button("Update Status & Log Note", type="primary", use_container_width=True, key="btn_quick_update_status"):
+                    st.session_state.crm_df.at[selected_idx, "Status"] = target_new_status
+                    clean_new_note = quick_note_input.strip()
+                    if clean_new_note:
+                        stamped_entry = f"[{today_short}] {clean_new_note}"
+                        if current_notes_val:
+                            st.session_state.crm_df.at[selected_idx, "Notes"] = f"{current_notes_val} | {stamped_entry}"
                         else:
-                            st.success(f"Updated **{updated_label}** → **{target_new_status}** locally.")
+                            st.session_state.crm_df.at[selected_idx, "Notes"] = stamped_entry
+
+                    updated_label = contact_labels[selected_idx].split(" (")[0]
+                    if gsheets_connected and webapp_url:
+                        try:
+                            sync_all_contacts_to_webapp(webapp_url, webapp_token, st.session_state.crm_df)
+                            st.success(f"Updated **{updated_label}** → **{target_new_status}** in Google Sheet!")
+                            st.session_state.force_reload_crm = True
                             st.rerun()
+                        except Exception as upd_err:
+                            st.error(f"Failed to update Google Sheet: {upd_err}")
+                    else:
+                        st.success(f"Updated **{updated_label}** → **{target_new_status}** locally.")
+                        st.rerun()
 
     st.markdown("---")
 
