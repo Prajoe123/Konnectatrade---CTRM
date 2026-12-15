@@ -226,6 +226,163 @@ def get_crm_dropdown_options(df, prioritize_due=False):
 
     return options, mapping
 
+# Build Branded Commission & Incoterms Breakdown PDF (Tab 5)
+def build_commission_breakdown_pdf(
+    sheet_ref,
+    issue_date,
+    deal_commodity,
+    counterparty_note,
+    supplier_net_price,
+    commission_per_mt,
+    buyer_gross_price,
+    monthly_volume_mt,
+    contract_months,
+    total_contract_mt,
+    monthly_gross_value,
+    total_gross_value,
+    monthly_total_comm,
+    total_contract_comm,
+    konnecta_share_pct,
+    konnecta_monthly_net,
+    konnecta_total_net,
+    partner_total_payout,
+    base_fob,
+    freight_cost,
+    insurance_cost,
+    total_cif
+):
+    pdf = FPDF(format="A4")
+    pdf.set_margins(15, 14, 15)
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    # Header Banner
+    pdf.set_fill_color(24, 58, 55)
+    pdf.rect(15, 14, 180, 20, style="F")
+    pdf.set_xy(20, 17.5)
+    pdf.set_font("Helvetica", "B", 15)
+    pdf.set_text_color(255, 255, 255)
+    pdf.cell(0, 7, "KONNECTATRADE", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_x(20)
+    pdf.set_font("Helvetica", size=8.3)
+    pdf.set_text_color(220, 230, 228)
+    pdf.cell(0, 4.8, "International Commodity Trade & Brokerage | Dublin, Ireland | www.konnectatrade.com", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(8)
+
+    # Document Title & Reference
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 6.5, "BROKERAGE COMMISSION, MARGIN & INCOTERMS BREAKDOWN", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_font("Helvetica", size=8.6)
+    pdf.set_text_color(75, 75, 75)
+    pdf.cell(0, 5.2, clean_pdf_text(f"Sheet Ref: {sheet_ref}   |   Date: {issue_date}   |   Currency: USD ($)"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+
+    # Deal Context Summary Box
+    header_style = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(24, 58, 55))
+    dark_green_white_text = FontFace(color=(255, 255, 255), fill_color=(24, 58, 55))
+    body_style = FontFace(color=(20, 20, 20), fill_color=(255, 255, 255))
+    alt_style = FontFace(color=(20, 20, 20), fill_color=(245, 247, 246))
+    highlight_style = FontFace(emphasis="BOLD", color=(24, 58, 55), fill_color=(232, 242, 239))
+
+    pdf.set_draw_color(220, 230, 228)
+    pdf.set_font("Helvetica", size=8.6)
+    with pdf.table(
+        col_widths=(50, 50),
+        text_align=("LEFT", "LEFT"),
+        headings_style=header_style,
+        borders_layout="ALL",
+        line_height=5.2
+    ) as ctx_tbl:
+        ctx_tbl.row(["DEAL & COMMODITY OVERVIEW", "COUNTERPARTY / MANDATE REFERENCE"])
+        ctx_tbl.row([
+            clean_pdf_text(f"Commodity & Terms: {deal_commodity}\nSchedule: {monthly_volume_mt:,.0f} MT/mo x {contract_months} month(s) = {total_contract_mt:,.0f} Total MT"),
+            clean_pdf_text(f"Reference / Counterparty: {counterparty_note or 'Internal Brokerage Worksheet'}\nPrepared By: Konnectatrade Desk (Dublin, Ireland)")
+        ], style=dark_green_white_text)
+
+    pdf.set_draw_color(0, 0, 0)
+    pdf.ln(5)
+
+    # Section 1: Pricing, Margin & Commission Schedule
+    pdf.set_font("Helvetica", "B", 9.6)
+    pdf.set_text_color(24, 58, 55)
+    pdf.cell(0, 5.5, "1. DEAL PRICING, MARGIN & COMMISSION PAYOUT SCHEDULE", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(1)
+
+    partner_share_pct = 100 - konnecta_share_pct
+    partner_monthly_net = monthly_total_comm - konnecta_monthly_net
+
+    econ_rows = [
+        ("Supplier / Mill Net Price", f"USD ${supplier_net_price:,.2f} / MT", "Net ex-supplier baseline", False),
+        ("Total Brokerage Commission / Markup", f"USD ${commission_per_mt:,.2f} / MT", f"{(commission_per_mt / buyer_gross_price * 100):.2f}% of Gross Quote", False),
+        ("Buyer Gross Offer Price", f"USD ${buyer_gross_price:,.2f} / MT", "Delivered to Buyer per FCO/SPA", True),
+        ("Monthly Shipment Volume", f"{monthly_volume_mt:,.0f} MT / month", f"Duration: {contract_months} month(s)", False),
+        ("Total Contract Volume", f"{total_contract_mt:,.0f} MT", "Excluding optional rollovers", False),
+        ("Monthly Gross Invoice Value", f"USD ${monthly_gross_value:,.2f}", "Monthly LC / MT103 settlement", False),
+        ("Total Gross Contract Value", f"USD ${total_gross_value:,.2f}", "Full contract face value", True),
+        ("Total Commission Pool (All Mandates)", f"USD ${total_contract_comm:,.2f}", f"USD ${monthly_total_comm:,.2f} / month", False),
+        (f"Konnectatrade Net Share ({konnecta_share_pct}%)", f"USD ${konnecta_total_net:,.2f}", f"USD ${konnecta_monthly_net:,.2f} / month", True),
+        (f"Co-Broker / Mandate Split ({partner_share_pct}%)", f"USD ${partner_total_payout:,.2f}", f"USD ${partner_monthly_net:,.2f} / month", False),
+    ]
+
+    pdf.set_font("Helvetica", size=8.5)
+    with pdf.table(
+        col_widths=(44, 28, 28),
+        text_align=("LEFT", "RIGHT", "LEFT"),
+        headings_style=header_style,
+        borders_layout="ALL",
+        line_height=5.4
+    ) as econ_tbl:
+        econ_tbl.row(["Commercial / Commission Metric", "Amount", "Notes / Monthly Equivalent"])
+        for idx_e, (m_lbl, m_val, m_note, is_hi) in enumerate(econ_rows):
+            if is_hi:
+                row_st = highlight_style
+            else:
+                row_st = alt_style if idx_e % 2 == 1 else body_style
+            econ_tbl.row([clean_pdf_text(m_lbl), clean_pdf_text(m_val), clean_pdf_text(m_note)], style=row_st)
+
+    pdf.ln(5)
+
+    # Section 2: Incoterms FOB -> CIF Cost Buildup
+    pdf.set_font("Helvetica", "B", 9.6)
+    pdf.set_text_color(24, 58, 55)
+    pdf.cell(0, 5.5, "2. INCOTERMS 2020 COST BUILDUP (FOB TO CIF REFERENCE)", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(1)
+
+    inc_rows = [
+        ("Base FOB Price (Loaded at Origin Port)", f"USD ${base_fob:,.2f} / MT", "Goods cleared for export on board vessel"),
+        ("Ocean Freight Cost", f"USD ${freight_cost:,.2f} / MT", "Main carriage sea freight to destination port"),
+        ("Marine Cargo Insurance (ICC Clause A)", f"USD ${insurance_cost:,.2f} / MT", "110% CIF value marine coverage"),
+        ("Total Calculated CIF Price", f"USD ${total_cif:,.2f} / MT", "Cost, Insurance & Freight at Destination Port"),
+    ]
+
+    pdf.set_font("Helvetica", size=8.5)
+    with pdf.table(
+        col_widths=(44, 28, 28),
+        text_align=("LEFT", "RIGHT", "LEFT"),
+        headings_style=header_style,
+        borders_layout="ALL",
+        line_height=5.4
+    ) as inc_tbl:
+        inc_tbl.row(["Incoterm Cost Component", "Rate ($ / MT)", "Scope Description"])
+        for idx_i, (i_lbl, i_val, i_desc) in enumerate(inc_rows):
+            r_st = highlight_style if idx_i == len(inc_rows) - 1 else (alt_style if idx_i % 2 == 1 else body_style)
+            inc_tbl.row([clean_pdf_text(i_lbl), clean_pdf_text(i_val), clean_pdf_text(i_desc)], style=r_st)
+
+    pdf.ln(4.5)
+    pdf.set_font("Helvetica", size=8.2)
+    pdf.set_text_color(80, 80, 80)
+    footer_note = (
+        "Confidential Brokerage Worksheet — Generated by Konnectatrade CTRM Operations Center. "
+        "All intermediary commissions are subject to execution of a binding Irrevocable Master Fee Protection Agreement (IMFPA) tied to the underlying SPA."
+    )
+    pdf.multi_cell(0, 4.3, clean_pdf_text(footer_note))
+
+    return bytes(pdf.output())
+
 # Build 3-in-1 Trade Document PDF (FCO / SCO, LOI, or ICPO)
 def build_trade_doc_pdf(
     doc_mode,
@@ -1517,6 +1674,7 @@ with tab5:
     with c_col1:
         st.subheader("1. Deal Pricing & Commission Markup")
         deal_commodity = st.text_input("Deal Commodity & Terms", value="ICUMSA 45 Sugar — CIF Destination", key="comm_deal_name")
+        counterparty_note = st.text_input("Counterparty / Deal Reference (For PDF Sheet)", value="", placeholder="e.g., Rotterdam Sugar Importer — KT-2026-01", key="comm_cp_note")
         supplier_net_price = st.number_input("Supplier Net Price ($ / MT)", min_value=1.0, value=475.00, step=1.0, key="comm_sup_price")
         commission_per_mt = st.number_input("Total Brokerage Commission / Markup ($ / MT)", min_value=0.5, value=10.00, step=0.5, key="comm_per_mt")
         buyer_gross_price = supplier_net_price + commission_per_mt
@@ -1563,14 +1721,6 @@ with tab5:
     summary_df = pd.DataFrame(summary_rows)
     st.dataframe(summary_df, use_container_width=True, hide_index=True)
 
-    st.download_button(
-        label="📥 Download Deal Commission Sheet (.csv)",
-        data=summary_df.to_csv(index=False).encode("utf-8"),
-        file_name=f"Konnectatrade_Commission_Sheet_{datetime.date.today().strftime('%Y%m%d')}.csv",
-        mime="text/csv",
-        key="btn_dl_comm_csv"
-    )
-
     st.markdown("---")
     st.subheader("4. Incoterms FOB → CIF Cost Buildup")
     i_col1, i_col2, i_col3, i_col4 = st.columns(4)
@@ -1583,6 +1733,56 @@ with tab5:
     with i_col4:
         total_cif = base_fob + freight_cost + insurance_cost
         st.metric("Calculated CIF Price", f"${total_cif:,.2f} / MT")
+
+    # Side-by-side PDF & CSV Export Buttons
+    st.markdown("---")
+    comm_date_compact = datetime.date.today().strftime("%Y%m%d")
+    comm_sheet_ref = f"KT-COMM-{comm_date_compact}-01"
+    comm_issue_date = datetime.date.today().strftime("%B %d, %Y")
+
+    comm_pdf_bytes = build_commission_breakdown_pdf(
+        sheet_ref=comm_sheet_ref,
+        issue_date=comm_issue_date,
+        deal_commodity=deal_commodity,
+        counterparty_note=counterparty_note,
+        supplier_net_price=supplier_net_price,
+        commission_per_mt=commission_per_mt,
+        buyer_gross_price=buyer_gross_price,
+        monthly_volume_mt=monthly_volume_mt,
+        contract_months=contract_months,
+        total_contract_mt=total_contract_mt,
+        monthly_gross_value=monthly_gross_value,
+        total_gross_value=total_gross_value,
+        monthly_total_comm=monthly_total_comm,
+        total_contract_comm=total_contract_comm,
+        konnecta_share_pct=konnecta_share_pct,
+        konnecta_monthly_net=konnecta_monthly_net,
+        konnecta_total_net=konnecta_total_net,
+        partner_total_payout=partner_total_payout,
+        base_fob=base_fob,
+        freight_cost=freight_cost,
+        insurance_cost=insurance_cost,
+        total_cif=total_cif
+    )
+
+    dl_c1, dl_c2 = st.columns(2)
+    with dl_c1:
+        st.download_button(
+            label="📥 Download Commission Breakdown PDF (.pdf)",
+            data=comm_pdf_bytes,
+            file_name=f"Konnectatrade_Commission_Breakdown_{comm_date_compact}.pdf",
+            mime="application/pdf",
+            type="primary",
+            key="btn_dl_comm_pdf"
+        )
+    with dl_c2:
+        st.download_button(
+            label="📥 Download Deal Commission Sheet (.csv)",
+            data=summary_df.to_csv(index=False).encode("utf-8"),
+            file_name=f"Konnectatrade_Commission_Sheet_{comm_date_compact}.csv",
+            mime="text/csv",
+            key="btn_dl_comm_csv"
+        )
 
 # --- TAB 6: NCNDA / IMFPA PDF AGREEMENT GENERATOR (MULTI-GROUP PAYMASTER + NOTARY + BANK ENDORSEMENT) ---
 with tab6:
